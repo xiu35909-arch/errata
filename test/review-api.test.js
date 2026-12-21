@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
+import { zstdCompressSync } from 'node:zlib'
 import { apply, WorkspaceStore } from '../index.js'
 
-async function fixture(t, llm) {
+async function fixture(t, llm, options = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'errata-review-api-'))
   const dataFile = join(directory, 'state.json')
   const events = [
@@ -27,8 +28,8 @@ async function fixture(t, llm) {
   apply({ llm, sessions: { list: () => sessions }, effect: fn => fn(), logger: { warn() {}, error() {} },
     inject(_deps, apply) { apply(this) }, systemPrompt: { context() {} }, on() {},
     webServer: { register(route) { if (route.path === '/errata/api') handler = route.handler; return () => {} } },
-  }, { dataFile, autoProjection: false })
-  t.after(() => rm(directory, { recursive: true, force: true }))
+  }, { dataFile, autoProjection: false, ...(options.sessionsDir === true ? { sessionsDir: directory } : {}) })
+  t.after(() => { clearTimeout(store.flushTimer); return rm(directory, { recursive: true, force: true }) })
   async function request(path, method = 'GET', data, host = 'localhost') {
     const req = Readable.from(data === undefined ? [] : [Buffer.from(JSON.stringify(data))])
     Object.assign(req, { url: `/errata/api/reviews${path}`, method, headers: { host, 'content-type': 'application/json' } })
@@ -36,7 +37,14 @@ async function fixture(t, llm) {
     await handler(req, { writeHead(code) { status = code }, end(value) { body = JSON.parse(value) } })
     return { status, body }
   }
-  return { dataFile, request, events, thread, workspace, sessions }
+  async function raw(path, method = 'GET', data, host = 'localhost') {
+    const req = Readable.from(data === undefined ? [] : [Buffer.from(JSON.stringify(data))])
+    Object.assign(req, { url: `/errata/api${path}`, method, headers: { host, 'content-type': 'application/json' } })
+    let status, body
+    await handler(req, { writeHead(code) { status = code }, end(value) { body = JSON.parse(value) } })
+    return { status, body }
+  }
+  return { dataFile, request, raw, events, thread, workspace, sessions, store, directory }
 }
 
 test('review API anchors evidence without changing original graph and rejects foreign quotes', async t => {
@@ -162,4 +170,43 @@ test('run results exclude inherited answers and stay bound to the first new comp
   assert.equal((await f.request(path)).body.text, '修正为 1300')
   f.events.push({ seq: 8, type: 'user/message', data: {} }, { seq: 9, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '另一次结果' }] } } }, { seq: 10, type: 'turn/end', data: { reason: { kind: 'completed' } } })
   assert.equal((await f.request(path)).body.text, '修正为 1300')
+})
+
+test('closed session logs yield retest results instead of staying pending', async t => {
+  const f = await fixture(t, undefined, { sessionsDir: true })
+  const created = await f.request('', 'POST', { threadId: f.thread.id, sourceSeq: 3, quote: '合计 9800', category: 'requirement', scope: 'session', issue: '预算错误', reason: '总预算', expected: '不超预算', prevention: '核验总额' })
+  const id = created.body.review.id
+  await f.request(`/${id}`, 'PATCH', { revision: 1, status: 'confirmed' })
+  assert.equal((await f.raw(`/workspaces/${f.workspace.id}`, 'POST', { title: '复测', dshSessionId: 'closed-session' })).status, 201)
+
+  // The retest session starts empty, so the run records afterSeq = -1.
+  const started = await f.request(`/${id}/runs`, 'POST', { revision: 2, action: 'retest', sessionId: 'closed-session', testQuestion: '总预算 1400' })
+  assert.equal(started.status, 201)
+  const path = `/result?reviewId=${id}&runId=${started.body.run.id}`
+
+  // After a DSH restart the session is closed: only its zstd log remains, and
+  // the log reader returns normalized events (errataBody / errataEnd).
+  f.sessions.length = 0
+  const logDir = join(f.directory, 'workspace', 'closed-session')
+  await mkdir(logDir, { recursive: true })
+  const writeLog = events => writeFile(join(logDir, 'session.v4.jsonl.zstd'), zstdCompressSync(Buffer.from(events.map(event => JSON.stringify(event)).join('\n') + '\n')))
+  await writeLog([
+    { seq: 0, time: 1, type: 'user/message', data: { content: [{ type: 'text', text: '总预算 1400' }] } },
+    { seq: 1, time: 2, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '7 人合计 1300，未超预算' }] } } },
+    { seq: 2, time: 3, type: 'turn/end', data: { reason: { kind: 'completed' } } },
+  ])
+  const result = await f.request(path)
+  assert.equal(result.status, 200)
+  assert.equal(result.body.pending, false)
+  assert.equal(result.body.text, '7 人合计 1300，未超预算')
+  assert.equal(result.body.sourceSeq, 1)
+
+  // A cancelled turn is a terminal failure rather than an endless pending state.
+  await new Promise(resolve => setTimeout(resolve, 20))
+  await writeLog([
+    { seq: 0, time: 1, type: 'user/message', data: { content: [{ type: 'text', text: '总预算 1400' }] } },
+    { seq: 1, time: 2, type: 'turn/end', data: { reason: { kind: 'aborted' } } },
+  ])
+  const failed = await f.request(path)
+  assert.equal(failed.status, 409)
 })

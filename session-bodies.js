@@ -78,7 +78,7 @@ function boundedContent(content, bytes, textOnly = false, blockType = 'text') {
 function boundedError(value, bytes) {
   if (typeof value === 'string') return boundedString(value, bytes)
   if (value === null || typeof value !== 'object') return { text: '', truncated: false }
-  const fields = [value.name, value.code, value.message].filter(field => typeof field === 'string' && field !== '')
+  const fields = [value.name, value.code, value.reason, value.message].filter(field => typeof field === 'string' && field !== '')
   return boundedString(fields.map(field => field.slice(0, bytes)).join(': '), bytes, fields.some(field => field.length > bytes))
 }
 
@@ -448,6 +448,9 @@ export class SessionLogReader {
           const body = bodyOf(event)
           kept.errataBody = body.text
           kept.errataTruncated = body.truncated
+          // The review API needs the end reason of a closed turn (completed
+          // versus error/cancelled/…) without the raw data payload.
+          if (event.type === 'turn/end' && typeof event.data?.reason?.kind === 'string') kept.errataEnd = { kind: ownString(event.data.reason.kind.slice(0, 40)) }
           if (typeof body.reasoning === 'string') {
             kept.errataReasoning = body.reasoning
             kept.errataReasoningTruncated = body.reasoningTruncated
@@ -506,6 +509,9 @@ export class SessionLogReader {
   }
 
   async findLog(sessionId) {
+    // Session ids become path segments; reject anything that is not a single
+    // safe name so a crafted dshSessionId cannot escape the sessions directory.
+    if (typeof sessionId !== 'string' || !/^[A-Za-z0-9._-]+$/.test(sessionId) || sessionId === '.' || sessionId === '..') return null
     let workspaces
     try { workspaces = await readdir(this.directory, { withFileTypes: true }) }
     catch (error) { if (error.code === 'ENOENT') return null; throw error }

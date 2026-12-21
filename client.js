@@ -399,6 +399,7 @@ window.__ModuleLoader__.load({
       const close = () => {
         window.clearTimeout(mapOpenFallback)
         mapOpening = false
+        mapClosed = true
         overlay.classList.remove('is-opening')
         overlay.hidden = true
         clearLiveSessions()
@@ -433,12 +434,35 @@ window.__ModuleLoader__.load({
       // view without depending on another surface retaining it.
       const ownReferences = new Map()
 
-      const publishLiveSession = id => {
+      const publishLiveSessionNow = id => {
         if (overlay.hidden) return
         const text = liveSessions.get(id)?.chat?.getSnapshot()?.legacy.partial?.blocks
           .filter(block => block.kind === 'text').map(block => block.text).join('\n') ?? ''
         const running = ctx.sessions.list.getSnapshot().byId[id]?.running === true
         send('errata:live-reply', { sessionId: id, running, text })
+      }
+      const pendingLiveReplies = new Set()
+      let liveReplyFrame = 0
+      // Streaming replies emit many snapshots per second; coalesce them into
+      // one postMessage per animation frame instead of resending the whole
+      // partial text for every chunk.
+      const publishLiveSession = id => {
+        if (overlay.hidden) return
+        pendingLiveReplies.add(id)
+        if (liveReplyFrame !== 0) return
+        const flush = () => {
+          liveReplyFrame = 0
+          const ids = [...pendingLiveReplies]
+          pendingLiveReplies.clear()
+          for (const pendingId of ids) publishLiveSessionNow(pendingId)
+        }
+        if (typeof window.requestAnimationFrame === 'function') {
+          let ran = false
+          const frameId = window.requestAnimationFrame(() => { ran = true; flush() })
+          liveReplyFrame = ran ? 0 : frameId
+        } else {
+          liveReplyFrame = window.setTimeout(flush, 50)
+        }
       }
 
       const detachLiveSession = record => {
@@ -651,6 +675,9 @@ window.__ModuleLoader__.load({
       }
       let mapOpenFallback = 0
       let mapOpening = false
+      // Set when the user leaves the map so a ready message that was already
+      // in flight cannot reopen a closed (now empty) overlay.
+      let mapClosed = false
       const showMapOverlay = () => {
         window.clearTimeout(mapOpenFallback)
         mapOpening = false
@@ -664,6 +691,7 @@ window.__ModuleLoader__.load({
       const open = () => {
         window.clearTimeout(mapOpenFallback)
         mapOpening = true
+        mapClosed = false
         setView('map')
         // Keep the iframe laid out while hidden so its canvas can receive a
         // real scroll offset. display:none would clamp scrollTop back to zero.
@@ -686,9 +714,14 @@ window.__ModuleLoader__.load({
         if (mapOpening) send('errata:map-opened')
       }
       const onMessage = event => {
-        if (event.origin !== location.origin || event.data?.source !== 'dsh-errata') return
+        // Only the map iframe may drive the host bridge. Checking event.source
+        // keeps other same-origin windows (another plugin's iframe, an opened
+        // popup) from forging map messages.
+        if (event.origin !== location.origin || event.source !== frame.contentWindow || event.data?.source !== 'dsh-errata') return
         if (event.data.type === 'errata:close') return close()
         if (event.data.type === 'errata:map-ready') {
+          // A late ready arriving after the user closed the map must not reopen it.
+          if (mapClosed) return
           showMapOverlay()
           syncHostSidebar(true)
           syncHostChrome()
@@ -789,11 +822,17 @@ window.__ModuleLoader__.load({
           return
         }
         if (event.data.type === 'errata:fork-session') {
+          const requestId = event.data.requestId
           const atSeq = Number.isInteger(event.data.atSeq) ? event.data.atSeq : undefined
-          ctx.sessions.fork({ sessionId: event.data.sessionId, atSeq, increaseTitle: true }).then(id => {
-            const snapshot = ctx.sessions.list.getSnapshot()
-            send('errata:forked-session', { requestId: event.data.requestId, session: { id, title: snapshot.byId[id]?.displayTitle ?? 'DSH 分支' } })
-          }).catch(() => { send('errata:bridge-error', { message: 'DSH 分支创建失败，请确认源会话已经完成当前轮次' }) })
+          // Resolve the call inside the promise chain so a synchronous throw
+          // also produces a correlated error reply instead of hanging the RPC.
+          Promise.resolve()
+            .then(() => ctx.sessions.fork({ sessionId: event.data.sessionId, atSeq, increaseTitle: true }))
+            .then(id => {
+              const snapshot = ctx.sessions.list.getSnapshot()
+              send('errata:forked-session', { requestId, session: { id, title: snapshot.byId[id]?.displayTitle ?? 'DSH 分支' } })
+            })
+            .catch(() => { send('errata:bridge-error', { requestId, message: 'DSH 分支创建失败，请确认源会话已经完成当前轮次' }) })
           return
         }
         if (event.data.type === 'errata:send-message') {

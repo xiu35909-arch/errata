@@ -158,7 +158,7 @@ macOS 找不到 `dsh` 命令时，最后一步换成：
 
 <table>
 <tr><th align="left" width="26%"><img src="docs/images/spacer.png" width="2000" height="1" align="left" alt="">文件</th><th align="left" width="48%">内容</th><th align="left" width="26%">谁写入</th></tr>
-<tr><td><code>&lt;dataFile&gt;.reviews.json</code></td><td>错误集、防错规则、版本与确认状态、每一轮运行记录与验证结论、中文解读缓存（最近 100 条）</td><td>Errata</td></tr>
+<tr><td><code>&lt;dataFile&gt;.reviews.json</code></td><td>错误集、防错规则、版本与确认状态、每一轮运行记录与验证结论、工作区长期记忆开关、中文解读缓存（最近 100 条）</td><td>Errata</td></tr>
 <tr><td><code>$DSH_HOME/errata/workspaces.json</code></td><td>画布组织状态：工作区映射、卡片布局、分支锚点。删掉它只重置画布，不删会话</td><td>Errata（会话地图）</td></tr>
 <tr><td>DSH 会话日志</td><td>会话、追问、分支、模型与工具执行的记录</td><td>DSH 原生；Errata 只读，纠正与复测通过原生接口创建新分支或会话</td></tr>
 </table>
@@ -190,7 +190,7 @@ npm run build
 dsh plugin --profile desktop add "link:$(pwd)"
 ```
 
-完全退出并重新打开 DSH。第一次启动时插件把 `$DSH_HOME/synapse/` 整体搬到 `$DSH_HOME/errata/`（目标文件已存在则不动，不会留下两份）；浏览器第一次打开地图时，把 `dsh-synapse:` 开头的画布偏好复制到新前缀。
+完全退出并重新打开 DSH。第一次启动时插件把 `$DSH_HOME/synapse/` 整体搬到 `$DSH_HOME/errata/`（目标已有数据时不覆盖、原样保留旧目录）；迁移成功后旧目录会被清理，不会留下两份。浏览器第一次打开地图时，把 `dsh-synapse:` 开头的画布偏好复制到新前缀。
 
 ---
 
@@ -206,7 +206,7 @@ dsh plugin --profile desktop add "link:$(pwd)"
 不用另配。生成时使用原会话记录的模型做一次独立请求（不带工具、不新增会话），首次生成会消耗该模型的额度；之后命中缓存不再请求。历史会话的模型已不可用时会报错，不会自动换用其他供应商。中文内容只是辅助解读，不作为新的原始证据——切回原文再标错。
 
 **我改了错误的原因或规则，之前的复测结果还算数吗？**
-不算。修改原因、期望或规则后，记录回到「待确认」并停用；运行记录和验证结论关联规则版本，旧版本的复测结果不能充当新版本的验证。升级后请完全退出并重开 DSH，再勾选一次新的长期记忆开关，旧的临时开关不会自动迁移。
+不算。修改原因、期望或规则后，记录回到「待确认」并停用；运行记录和验证结论关联规则版本，旧版本的复测结果不能充当新版本的验证。升级后请完全退出并重开 DSH；0.6.0 改名迁移会保留错误集里的长期记忆开关，如果重开后开关未生效，重新勾选一次即可。
 
 **复测通过就代表准确率提升了吗？**
 不代表。当前复测是单轮检查，不重放原任务的完整文件环境、工具副作用或权限状态；一次通过也不能代表整体准确率提升，真实对比需要固定模型、工具环境和独立测试案例。模型操作仍由 DSH 原有权限控制。Errata 只审查能读到的回答、工具输入输出与可核验决策，不声称揭示模型全部内部思考。
@@ -234,8 +234,10 @@ dsh plugin --profile desktop add "link:$(pwd)"
 <tr><td><a href="reasoning-zh.js">reasoning-zh.js</a></td><td>推理中文解读：独立请求、提示词约束与结果缓存</td></tr>
 <tr><td><a href="session-bodies.js">session-bodies.js</a> · <a href="browser-cache.js">browser-cache.js</a></td><td>正文与日志的读取预算（分页、截断提示、LRU 缓存）与浏览器端请求缓存</td></tr>
 <tr><td><a href="cordis.patch.yml">cordis.patch.yml</a> · <a href="deepseek-mark.svg">deepseek-mark.svg</a></td><td>DSH 插件包清单与界面用到的 DeepSeek 标记</td></tr>
+<tr><td><a href="support-prompt-preview.html">support-prompt-preview.html</a></td><td>首次使用支持提示的静态预览页（开发用）</td></tr>
+<tr><td><a href="CHANGELOG.md">CHANGELOG.md</a></td><td>版本更新记录（0.6.0 改名为 Errata 的变更与迁移要点）</td></tr>
 <tr><td><a href="docs/">docs/</a></td><td>人工质检指南、架构与数据边界、开发说明、中文与英文指南</td></tr>
-<tr><td><a href="test/">test/</a></td><td>283 项自动测试，以及可选的本机 DSH 原生接口检查与浏览器验收脚本</td></tr>
+<tr><td><a href="test/">test/</a></td><td>292 项自动测试，以及可选的本机 DSH 原生接口检查与浏览器验收脚本</td></tr>
 <tr><td><a href=".github/workflows/">.github/workflows/</a></td><td>CI：<code>main-tests.yml</code>（推送到 main）与 <code>pr-tests.yml</code>（Pull Request）运行构建与全部测试</td></tr>
 </table>
 
@@ -243,7 +245,7 @@ dsh plugin --profile desktop add "link:$(pwd)"
 
 ```sh
 npm run build                  # 语法检查：node --check 覆盖 index.js、client.js、app.js、reviews.js 等 10 个模块
-npm test                       # 283 项自动测试（node --test test/*.test.js）
+npm test                       # 292 项自动测试（node --test test/*.test.js）
 
 node test/review-browser.mjs   # 可选：浏览器验收，需要 Playwright 和 Chromium；模型结果均为明确标记的测试数据
                                # 可用 PLAYWRIGHT_MODULE、CHROME_PATH、REVIEW_ARTIFACTS 指定模块、Chrome 与截图目录

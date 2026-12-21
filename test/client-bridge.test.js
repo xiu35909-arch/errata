@@ -215,6 +215,8 @@ async function loadBridge(options = {}) {
     },
     fork: async forkOptions => {
       record(calls.forked, forkOptions)
+      if (options.forkFails === 'throw') throw new Error('fork exploded synchronously')
+      if (options.forkFails === 'reject') return Promise.reject(new Error('fork rejected'))
       const id = 'session-fork'
       rows.set(id, sessionRow(id, { displayTitle: 'DSH 分支' }))
       return id
@@ -395,9 +397,11 @@ async function loadBridge(options = {}) {
     retire: id => { bindings.delete(id) },
     // Flip the Host-reported running bit the list row carries.
     setRunning: (id, running) => { rows.set(id, { ...rows.get(id), running }) },
-    message: data => windowListeners.get('message')?.({ origin: ORIGIN, data: { source: 'dsh-errata', ...data } }),
+    message: data => windowListeners.get('message')?.({ origin: ORIGIN, source: frame.contentWindow, data: { source: 'dsh-errata', ...data } }),
+    messageFrom: (source, data) => windowListeners.get('message')?.({ origin: ORIGIN, source, data: { source: 'dsh-errata', ...data } }),
     keydown: event => windowListeners.get('keydown')?.(event),
     shell: () => shell,
+    mapButton: () => shell.querySelector('[data-view="map"]'),
     switchElement: () => shell.querySelector('.dsh-errata-switch'),
     stalePill: () => stalePill,
     overlay: () => shell.querySelector('.dsh-errata-overlay'),
@@ -975,8 +979,49 @@ test('keeps owned running references stable and releases live subscriptions whil
   for (let i = 0; i < 20; i++) { bridge.listChanged(); bridge.mutations() }
   assert.equal(bridge.calls.retain.length, 1)
   assert.equal(bridge.calls.scans, scans)
+  // Reopening goes through the map pill: it clears the closed state and sends
+  // map-opened, after which the map's ready reply brings the overlay back.
+  bridge.mapButton().dispatch('click')
   bridge.message({ type: 'errata:map-ready' })
   assert.equal(bridge.calls.retain.length, 2)
   assert.equal(bridge.activeSubscriptions(), 4)
   bridge.dispose()
+})
+
+test('a ready reply that arrives after the user closed the map does not reopen it', async () => {
+  const bridge = await loadBridge({ sessions: [sessionRow('a')] })
+  bridge.message({ type: 'errata:map-ready' })
+  await bridge.advance(400)
+  assert.equal(bridge.overlay().hidden, false)
+  bridge.message({ type: 'errata:close' })
+  assert.equal(bridge.overlay().hidden, true)
+  const before = bridge.calls.fetches.length
+  bridge.message({ type: 'errata:map-ready' })
+  await bridge.advance(400)
+  assert.equal(bridge.overlay().hidden, true)
+  assert.equal(bridge.calls.fetches.length, before)
+  bridge.dispose()
+})
+
+test('ignores map messages from windows other than the map iframe', async () => {
+  const bridge = await loadBridge({ sessions: [sessionRow('session-target')] })
+  bridge.messageFrom({}, { type: 'errata:map-ready' })
+  assert.equal(bridge.overlay().hidden, true)
+  bridge.messageFrom({}, { type: 'errata:activate-session', sessionId: 'session-target' })
+  bridge.messageFrom(null, { type: 'errata:close' })
+  assert.deepEqual(bridge.calls.opened, [])
+  bridge.dispose()
+})
+
+test('reports fork failures with the request id so the RPC settles instead of timing out', async () => {
+  for (const forkFails of ['reject', 'throw']) {
+    const bridge = await loadBridge({ sessions: [sessionRow('session-parent')], forkFails })
+    bridge.message({ type: 'errata:fork-session', requestId: 'r-fail', sessionId: 'session-parent', atSeq: 4 })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const error = bridge.postedOf('errata:bridge-error').at(-1)
+    assert.equal(error.requestId, 'r-fail', `forkFails=${forkFails}`)
+    assert.match(error.message, /分支创建失败/)
+    bridge.dispose()
+  }
 })

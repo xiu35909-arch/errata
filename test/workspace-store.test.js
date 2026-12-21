@@ -396,6 +396,27 @@ test('stores only a preview of a long message and keeps its length', async () =>
   assert.ok(Buffer.byteLength(JSON.stringify(assistant), 'utf8') < 600)
 })
 
+test('never splits a surrogate pair when storing a preview', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-excerpt-emoji-'))
+  const store = new WorkspaceStore(join(directory, 'state.json'))
+  const session = hostSession({ id: 's2', header: { cwd: 'C:\\work\\x' }, inheritedEventCount: 0 })
+  const text = `${'a'.repeat(279)}😀尾`
+  await store.projectEvents(session, [
+    { type: 'user/message', seq: 1, time: 1, data: { content: [{ type: 'text', text: '问' }] } },
+    { type: 'assistant/message', seq: 2, time: 2, data: { turn: 1, step: 1, message: { content: [{ type: 'text', text }] } } },
+  ])
+  await store.flush()
+  const [workspace] = await store.list()
+  const graph = await store.get(workspace.id)
+  const assistant = graph.threads[0].messages.find(message => message.kind === 'assistant')
+  assert.equal(assistant.length, text.length)
+  assert.ok(assistant.text.endsWith('…'))
+  assert.equal(assistant.text.includes('\uFFFD'), false)
+  // The preview drops the whole emoji rather than leaving half of it behind.
+  assert.equal(assistant.text, `${'a'.repeat(279)}…`)
+  clearTimeout(store.flushTimer)
+})
+
 test('reloads message bodies from the session log on demand', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-bodies-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))

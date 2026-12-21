@@ -30,7 +30,7 @@ Errata projects committed DSH events into cards and sends user actions back thro
 
 ## Harness compatibility
 
-This revision is built and verified against DeepSeek Harness `0.1.7-rc.2`. Both halves call Harness APIs directly, so a Harness release that changes them requires a matching plugin release.
+This revision is built and verified against DeepSeek Harness `0.2.2-rc.5` (the plugin has been tracking Harness APIs since `0.1.7`). Both halves call Harness APIs directly, so a Harness release that changes them requires a matching plugin release.
 
 Host half (`index.js`) calls:
 
@@ -74,7 +74,7 @@ Run one `dsh web` instance for each shared profile.
 
 With `autoProjection` enabled, committed DSH session events are grouped by working directory and projected into the corresponding Errata workspace.
 
-Each user question becomes a conversation card. The following assistant messages are folded into that turn, and the final assistant reply is shown as the answer. Forked sessions connect to the parent turn at the durable DSH seed boundary rather than at an arbitrary canvas coordinate.
+Each user question becomes a conversation card. The following assistant messages are folded into that turn, and the final assistant reply is shown as the answer. Forked sessions connect to the parent turn at the durable DSH seed boundary rather than at an arbitrary canvas coordinate. Parentage is read from `header.parentSession`; DSH 0.2.2-rc.5 no longer writes that field for ordinary forks, so forks created outside Errata (for example with the native DSH fork action) project as root threads unless they go through Errata's `/errata/api/threads/:id/branch` route, which records the parent explicitly.
 
 Only a turn a person typed becomes a card. The harness also writes its own `user/message` rows — the runtime-context snapshot, the skill catalogue `<system-reminder>` — and those carry a structured `data.source.kind`; injected kinds (`skill-catalog`, plus the runtime snapshot's text marker) are not projected, so they neither occupy a card nor steal the answer from the real question. Existing projections are pruned the same way when the store loads.
 
@@ -108,9 +108,13 @@ Some interaction state, such as dragged card positions and branch anchors, may b
 
 Private-browsing restrictions or local-storage failures must not prevent DSH conversations from operating; they only reduce persistence of visual preferences.
 
-## Host validation
+## Request validation
 
-The `/errata` endpoint always accepts `localhost` and `127.0.0.1`. Additional LAN or proxy authorities must be listed in `trustedHosts` as a host or `host:port` value.
+The `/errata` API mirrors the DSH `/api` browser-trust fence (`isTrustedApiRequest` in `index.js`):
+
+- Loopback authorities are always accepted: `localhost`, `127.0.0.0/8`, and `[::1]` (any port).
+- Additional LAN or proxy authorities must be listed in `trustedHosts`. An entry with a port (`host:port` or `[::1]:port`) matches only that authority; an entry without a port matches any port of that hostname.
+- Requests marked `sec-fetch-site: cross-site` are rejected, and when an `Origin` header is present its host must equal the `Host` header (same-origin). This is the CSRF defense for `POST` routes such as `/errata/api/reset`.
 
 This validation is part of the Web surface and does not replace broader network access controls.
 

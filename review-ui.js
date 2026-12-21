@@ -139,6 +139,13 @@
 
   function render() {
     clearTimeout(timer)
+    // The panel is rewritten wholesale; remember which control had focus so
+    // keyboard users do not lose their place after an action re-renders it.
+    const active = typeof document !== 'undefined' ? document.activeElement : null
+    const focusInside = active !== null && dialog !== null && dialog.contains(active)
+    const focusReview = focusInside ? active.getAttribute?.('data-review') : null
+    const focusRunId = focusInside ? active.getAttribute?.('data-id') : null
+    const focusName = focusInside ? active.getAttribute?.('name') : null
     const heading = view.mode === 'list' ? '错误集' : view.mode === 'run' ? '验证与改进记录' : view.item ? '审查错误记录' : '标记错误'
     let content = ''
     if (view.mode === 'list') {
@@ -148,7 +155,7 @@
         <label class="review-opt-in"><input type="checkbox" name="applyRules" ${memory.enabled ? 'checked' : ''} ${memory.available ? '' : 'disabled'}>长期记住本工作区的防错规则</label>
         <p class="review-muted">${memory.available ? '设置保存在本机，刷新或重启后仍生效。原生“对话”和“会话地图”均会自动带入已确认、已启用的适用规则。' : '长期记忆接口尚未加载，请完全退出并重新打开 DSH；原有错误记录仍保留。'}</p>
         <p class="review-muted">跨会话使用的规则请选择“当前工作区”；“仅来源会话”的规则仍限原会话。可随时停用，不代表模型已永久学会。</p>
-        <div class="review-list">${view.items.length ? view.items.map(item => `<button type="button" class="review-row" data-review="edit" data-id="${item.id}"><div><span class="review-tag ${item.status}">${statuses[item.status]}</span><span class="review-muted">${labels[item.category]} · ${item.scope === 'workspace' ? '本工作区' : '来源会话'}${item.enabled ? ' · 规则已启用' : ''}</span></div><strong>${escape(item.issue)}</strong><p>${escape(item.quote.slice(0, 160))}</p></button>`).join('') : '<div class="review-empty">还没有质检记录。打开一张回答卡片，点击“标错”即可开始。</div>'}</div>
+        <div class="review-list">${view.items.length ? view.items.map(item => `<button type="button" class="review-row" data-review="edit" data-id="${escape(item.id)}"><div><span class="review-tag ${item.status}">${statuses[item.status]}</span><span class="review-muted">${labels[item.category]} · ${item.scope === 'workspace' ? '本工作区' : '来源会话'}${item.enabled ? ' · 规则已启用' : ''}</span></div><strong>${escape(item.issue)}</strong><p>${escape(item.quote.slice(0, 160))}</p></button>`).join('') : '<div class="review-empty">还没有质检记录。打开一张回答卡片，点击“标错”即可开始。</div>'}</div>
         <footer>${button('export', '导出错误集 JSON')}${button('close', '返回地图')}</footer>`
     } else if (view.mode === 'edit') {
       const item = view.item
@@ -169,7 +176,7 @@
         ${item ? `<div class="review-stage"><span class="review-tag ${item.status}">${statuses[item.status]}</span><span>规则版本 ${item.revision}</span><span>${item.enabled ? '已启用' : '未启用'}</span></div>
           <div class="review-actions">${button('confirm', '确认错误', item.status === 'confirmed' ? 'disabled' : '')}${button('enable', item.enabled ? '停用规则' : '启用防错规则', item.status !== 'confirmed' ? 'disabled' : '')}${button('dismiss', '撤销判定')}${button('proposal', '请模型提出规则')}${button('correction', '告知模型并纠正', item.status !== 'confirmed' ? 'disabled' : '')}${button('retest', '发起回归验证', item.status !== 'confirmed' ? 'disabled' : '')}</div>
           <p class="review-muted">发送前会显示完整内容。纠正在新分支进行；规则建议和验证使用独立会话。修改记录后需重新确认。</p>
-          ${(item.runs ?? []).length ? `<h3>运行记录</h3>${item.runs.map(run => `<p>${button('run', `${actions[run.action]} · v${run.revision} · ${run.status === 'accepted' ? 'DSH 已接受' : run.status === 'unknown' ? '发送状态待核对' : '已准备'}`, `data-id="${run.id}"`)}</p>`).join('')}` : ''}
+          ${(item.runs ?? []).length ? `<h3>运行记录</h3>${item.runs.map(run => `<p>${button('run', `${actions[run.action]} · v${run.revision} · ${run.status === 'accepted' ? 'DSH 已接受' : run.status === 'unknown' ? '发送状态待核对' : '已准备'}`, `data-id="${escape(run.id)}"`)}</p>`).join('')}` : ''}
           ${item.checks.length ? `<h3>人工验证</h3>${item.checks.map(check => `<div class="review-check"><strong>v${check.ruleRevision} · ${{ passed: '通过', failed: '未通过', uncertain: '待核实' }[check.verdict]}</strong><p>${escape(check.note)}</p><small>${escape(check.testQuestion)}</small></div>`).join('')}` : ''}` : ''}`
       if (item) view.form.quote = item.quote
     } else if (view.mode === 'preview') {
@@ -187,6 +194,17 @@
     }
     dialog.innerHTML = `<header class="review-header"><div><span class="review-kicker">ERRATA / HUMAN REVIEW</span><h2 id="review-heading">${heading}</h2></div>${button('close', '关闭', 'aria-label="关闭质检面板"')}</header><div class="review-content">${content}</div><p class="review-error" data-review-error role="alert"></p>`
     if (view.mode === 'edit' && view.item) dialog.querySelector('[name="quote"]').readOnly = true
+    if (focusInside) {
+      let next = null
+      if (focusReview) next = dialog.querySelector(`[data-review="${focusReview}"]:not([disabled])`)
+      if (next === null && focusRunId) next = dialog.querySelector(`[data-id="${focusRunId}"]`)
+      if (next === null && focusName) next = dialog.querySelector(`[name="${focusName}"]`)
+      if (next === null) next = dialog.querySelector('#review-heading')
+      if (next !== null) {
+        if (next.id === 'review-heading') next.setAttribute('tabindex', '-1')
+        next.focus?.()
+      }
+    }
   }
 
   async function list() {

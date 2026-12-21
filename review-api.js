@@ -52,9 +52,15 @@ export function reviewApi({ store, reviews, memory, chinese, threadBodies, readJ
     const endIndex = tail.findIndex(event => event.type === 'turn/end')
     const end = tail[endIndex]
     if (!end) return { pending: true }
-    if (['error', 'cancelled', 'canceled', 'aborted'].includes(end.data?.reason?.kind)) throw new ReviewError('模型任务失败或已取消，请在 DSH 中检查', 409)
+    // Live snapshots carry the raw DSH events; events read back from a closed
+    // session log are normalized to errataBody / errataEnd (session-bodies.js).
+    const endKind = typeof end.errataEnd?.kind === 'string' ? end.errataEnd.kind : end.data?.reason?.kind
+    if (typeof endKind === 'string' && endKind !== 'completed' && endKind !== 'done') throw new ReviewError('模型任务失败或已取消，请在 DSH 中检查', 409)
     const answer = tail.slice(0, endIndex).findLast(event => event.type === 'assistant/message')
-    const full = answer?.data?.message?.content?.filter(block => block.type === 'text').map(block => block.text).join('\n') ?? ''
+    const blocks = answer?.data?.message?.content
+    const full = typeof answer?.errataBody === 'string'
+      ? answer.errataBody
+      : (Array.isArray(blocks) ? blocks.filter(block => block.type === 'text').map(block => block.text).join('\n') : '')
     if (!full.trim()) return { pending: true }
     return { pending: false, sessionId: run.sessionId, sourceSeq: answer.seq, text: full.slice(0, 16000), partial: full.length > 16000 }
   }

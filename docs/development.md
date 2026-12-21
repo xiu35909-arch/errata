@@ -13,7 +13,7 @@ The build validates JavaScript syntax. There is no generated bundle and no runti
 
 ## Verification
 
-The automated suite covers map behavior, body limits, original-evidence validation, persistent rules, reasoning display and Chinese explanation caching. Optional browser and installed-runtime checks are documented in [the review guide](human-review.md).
+The automated suite covers map behavior, body limits, original-evidence validation, persistent rules, reasoning display and Chinese explanation caching. Optional browser and installed-runtime checks — and their environment variables (`DSH_SYSTEM_PROMPT_PACKAGE`, `DSH_LLM_PACKAGE`, `PLAYWRIGHT_MODULE`, `CHROME_PATH`, `REVIEW_ARTIFACTS`) — are documented in [the review guide](human-review.md).
 
 ## GitHub Actions
 
@@ -25,4 +25,4 @@ The automated suite covers map behavior, body limits, original-evidence validati
 dsh plugin --profile desktop add "link:$(pwd)"
 ```
 
-Restart DSH after backend changes. Use `web` for CLI Web installations. Internal package IDs, routes and storage keys remain stable to preserve existing installations.
+Restart DSH after backend changes. Use `web` for CLI Web installations. Version 0.6.0 renamed the package and its internal identifiers from `dsh-synapse` to `dsh-errata`; legacy data under `$DSH_HOME/synapse/` and `dsh-synapse:*` browser keys migrate automatically on first start (see the migration section in the README). Re-install the plugin under its new name.

@@ -1,6 +1,6 @@
 import { copyFile, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { constants as fsConstants, copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs'
+import { constants as fsConstants, copyFileSync, existsSync, mkdirSync, renameSync, rmdirSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import packageMetadata from './package.json' with { type: 'json' }
 import { BODY_LIMITS, LogLimitError, SessionLogReader, bodiesFromEvents, bodyPage, bodySelection, previewBody } from './session-bodies.js'
@@ -202,7 +202,7 @@ export class WorkspaceStore {
         if (this.state.hiddenSessionIds.includes(item.id)) continue
         const workspace = this.dshWorkspace(item.cwd, 'DSH 任务')
         const session = { id: item.id, header: { cwd: item.cwd, parentSession: typeof item.parentId === 'string' ? item.parentId : undefined }, title: typeof item.title === 'string' ? item.title : undefined }
-        const result = this.dshThread(workspace, session)
+        const result = this.dshThread(workspace, session, { projected: false })
         changed = result.changed || changed
       }
       return { changed, value: this.state.workspaces.map(workspace => this.summary(workspace)) }
@@ -372,7 +372,7 @@ export class WorkspaceStore {
       if (!changed) return false
       // Keep the original canvas, once, before the first provenance repair.
       try { await copyFile(this.dataFile, `${this.dataFile}.projection-v2-backup`, fsConstants.COPYFILE_EXCL) }
-      catch (error) { if (error.code !== 'EEXIST') throw error }
+      catch (error) { if (error.code !== 'EEXIST' && error.code !== 'ENOENT') throw error }
       thread.messages = messages
       thread.pendingProcess = pendingProcess
       if (complete) thread.projectionVersion = PROJECTION_VERSION
@@ -409,16 +409,9 @@ export class WorkspaceStore {
 
   async load() {
     await mkdir(dirname(this.dataFile), { recursive: true })
+    let parsed
     try {
-      const parsed = JSON.parse(await readFile(this.dataFile, 'utf8'))
-      const { state, migrated } = normalizeState(parsed)
-      this.state = state
-      if (migrated) {
-        // Dropping stored bodies is the one migration that cannot be undone by
-        // re-projection alone, so keep the pre-v5 file next to the new one.
-        if (Number(parsed?.version) < 5) await copyFile(this.dataFile, `${this.dataFile}.v4-backup`).catch(() => {})
-        await this.save()
-      }
+      parsed = JSON.parse(await readFile(this.dataFile, 'utf8'))
     } catch (error) {
       if (error?.code !== 'ENOENT') {
         // Never "repair" this file. An unreadable workspaces.json is the only
@@ -431,7 +424,28 @@ export class WorkspaceStore {
         throw new Error(`errata: cannot read ${this.dataFile}: ${error.message}`)
       }
       this.state = { version: 5, hiddenSessionIds: [], workspaces: [] }
+      await this.saveAfterLoad()
+      return
+    }
+    const { state, migrated } = normalizeState(parsed)
+    this.state = state
+    if (migrated) {
+      // Dropping stored bodies is the one migration that cannot be undone by
+      // re-projection alone, so keep the pre-v5 file next to the new one.
+      if (Number(parsed?.version) < 5) await copyFile(this.dataFile, `${this.dataFile}.v4-backup`).catch(() => {})
+      await this.saveAfterLoad()
+    }
+  }
+
+  /** A write lock held by another instance during load must not fail the whole store. */
+  async saveAfterLoad() {
+    try {
       await this.save()
+    } catch (error) {
+      // save() already marks the state dirty and schedules a retry, so keep
+      // serving reads from memory instead of rejecting `ready` for the life of
+      // this process.
+      if (error?.code !== 'ERRATA_STORE_LOCKED') throw error
     }
   }
 
@@ -523,8 +537,13 @@ export class WorkspaceStore {
       this.lockOwner = owner
       return true
     }
-    if (await this.lockIsStale(lockFile)) {
-      await unlink(lockFile).catch(() => {})
+    const stale = await this.staleLockContent(lockFile)
+    if (stale !== null) {
+      // Remove only the exact lock that was judged stale: another instance may
+      // have replaced it with a fresh lock between the check and this point.
+      try {
+        if ((await readFile(lockFile, 'utf8')) === stale) await unlink(lockFile)
+      } catch { /* already gone or replaced */ }
       if (await this.tryAcquire(lockFile, owner)) {
         this.lockOwner = owner
         return true
@@ -546,22 +565,28 @@ export class WorkspaceStore {
     }
   }
 
-  /** A lock is stale when its owner PID is gone or the lock file is older than the stale window. */
-  async lockIsStale(lockFile) {
+  /**
+   * Return the lock file's content when the lock is stale: its owner PID is
+   * gone, or the file is older than the stale window. The age check applies
+   * even when the recorded PID is this process, because a previous run may
+   * have crashed and the operating system reused the PID. Returns null for a
+   * lock that is still live.
+   */
+  async staleLockContent(lockFile) {
     try {
       const [content, stats] = await Promise.all([readFile(lockFile, 'utf8'), stat(lockFile)])
       const tooOld = Date.now() - stats.mtimeMs > LOCK_STALE_MS
       const pid = Number.parseInt(content, 10)
-      if (!Number.isInteger(pid)) return tooOld
-      if (pid === process.pid) return false
+      if (!Number.isInteger(pid)) return tooOld ? content : null
+      if (pid === process.pid) return tooOld ? content : null
       try {
         process.kill(pid, 0)
-        return tooOld
+        return tooOld ? content : null
       } catch {
-        return true
+        return content
       }
     } catch {
-      return false
+      return null
     }
   }
 
@@ -602,7 +627,7 @@ export class WorkspaceStore {
     return workspace
   }
 
-  dshThread(workspace, session) {
+  dshThread(workspace, session, { projected = true } = {}) {
     let thread = workspace.threads.find(item => item.dshSessionId === session.id)
     if (thread !== undefined) {
       let changed = false
@@ -648,7 +673,9 @@ export class WorkspaceStore {
       updatedAt: now,
       messages: [],
       pendingProcess: [],
-      projectionVersion: PROJECTION_VERSION,
+      // Threads known only from the DSH list (syncSessions) have no messages
+      // yet: leave them unprojected so repairStoredSessions replays their log.
+      projectionVersion: projected ? PROJECTION_VERSION : null,
     }
     workspace.threads.push(thread)
     // A child may arrive before its parent during startup replay. Repair that
@@ -1030,8 +1057,13 @@ function noteProjection(kind, text) {
 
 /** Short preview kept in the workspace file, with an ellipsis when cut. */
 function excerptOf(text) {
-  const excerpt = text.length <= EXCERPT_CHARS ? text : `${text.slice(0, EXCERPT_CHARS).trimEnd()}…`
-  return Buffer.from(excerpt, 'utf8').toString('utf8')
+  if (text.length <= EXCERPT_CHARS) return Buffer.from(text, 'utf8').toString('utf8')
+  // Never cut between a surrogate pair: the half left behind would turn into
+  // U+FFFD and the preview would stop matching the full message text.
+  let end = EXCERPT_CHARS
+  const last = text.charCodeAt(end - 1)
+  if (last >= 0xD800 && last <= 0xDBFF) end -= 1
+  return Buffer.from(`${text.slice(0, end).trimEnd()}…`, 'utf8').toString('utf8')
 }
 
 function isRuntimeContextText(text) {
@@ -1133,7 +1165,10 @@ async function readJson(req, maximum = MAX_BODY_BYTES) {
     timer = setTimeout(() => closeUpload('请求读取超时'), BODY_READ_TIMEOUT_MS)
     timer.unref?.()
   })
-  try { return JSON.parse(body.toString('utf8')) } catch { throw new InputError('请求不是有效 JSON') }
+  let parsed
+  try { parsed = JSON.parse(body.toString('utf8')) } catch { throw new InputError('请求不是有效 JSON') }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new InputError('请求体必须是 JSON 对象')
+  return parsed
 }
 
 function sendJson(res, status, body) {
@@ -1150,7 +1185,9 @@ function sendFile(res, contentType, body) {
 // the identifier `dsh-synapse`. On the first start after upgrading, move that
 // directory next to the configured data file so existing canvases and review
 // collections carry over without manual steps. It only runs when the new file
-// does not exist yet and the legacy file does; nothing is deleted otherwise.
+// does not exist yet and the legacy file does; an existing target is never
+// overwritten. After a successful move the legacy copies are removed so the
+// two directories cannot drift apart or resurrect an old canvas later.
 export function migrateLegacyDataDir(dataFile) {
   if (typeof dataFile !== 'string' || dataFile.length === 0) return false
   const targetDir = dirname(dataFile)
@@ -1163,22 +1200,79 @@ export function migrateLegacyDataDir(dataFile) {
     mkdirSync(dirname(targetDir), { recursive: true })
     renameSync(legacyDir, targetDir)
     return true
-  } catch {
-    // A target directory that already exists cannot be replaced by rename;
-    // fall back to copying the two known files into it.
-    try {
-      mkdirSync(targetDir, { recursive: true })
-      let migrated = false
-      for (const name of [fileName, `${fileName}.reviews.json`]) {
-        const from = join(legacyDir, name)
-        const to = join(targetDir, name)
-        if (existsSync(from) && !existsSync(to)) { copyFileSync(from, to); migrated = true }
+  } catch { /* fall through to the copy path below */ }
+  // A target directory that already exists cannot be replaced by rename.
+  // Copy each file to a temporary name and rename it into place so a crash
+  // never leaves a truncated workspaces.json behind; the workspace file is
+  // placed last and acts as the completion marker.
+  const placed = []
+  try {
+    mkdirSync(targetDir, { recursive: true })
+    for (const name of [`${fileName}.reviews.json`, fileName]) {
+      const from = join(legacyDir, name)
+      const to = join(targetDir, name)
+      if (!existsSync(from) || existsSync(to)) continue
+      const temporary = join(targetDir, `.${name}.migrating-${process.pid}`)
+      try {
+        copyFileSync(from, temporary)
+        renameSync(temporary, to)
+      } catch (error) {
+        try { unlinkSync(temporary) } catch { /* never created */ }
+        throw error
       }
-      return migrated
+      placed.push(name)
+    }
+  } catch {
+    for (const name of placed) { try { unlinkSync(join(targetDir, name)) } catch { /* best effort */ } }
+    return false
+  }
+  if (placed.length === 0) return false
+  for (const name of placed) { try { unlinkSync(join(legacyDir, name)) } catch { /* leave what is left */ } }
+  try { rmdirSync(legacyDir) } catch { /* other files remain in the legacy directory */ }
+  return true
+}
+
+const LOOPBACK_HOSTNAME = /^(?:localhost|\[::1\]|127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/
+
+/** Split a Host/authority value into its lower-cased hostname and optional port. */
+function authorityParts(value) {
+  const authority = String(value ?? '').trim().toLowerCase()
+  if (authority === '') return null
+  const match = /^(\[[^\]]+\]|[^:]+)(?::(\d{1,5}))?$/.exec(authority)
+  if (match === null) return null
+  return { authority, hostname: match[1], port: match[2] ?? null }
+}
+
+/**
+ * Mirror the DSH /api browser-trust fence, which does not cover plugin routes:
+ * the Host header must name a loopback or trusted authority (DNS rebinding),
+ * browsers must not mark the request as cross-site, and an Origin header must
+ * match the targeted authority (CSRF). `trustedHosts` entries match the full
+ * `host:port` authority, or any port of the hostname when given without one.
+ */
+export function isTrustedApiRequest(headers, trustedHosts = []) {
+  const target = authorityParts(headers?.host)
+  if (target === null) return false
+  const exact = new Set()
+  const hostnames = new Set()
+  for (const entry of trustedHosts ?? []) {
+    const parts = authorityParts(entry)
+    if (parts === null) continue
+    if (parts.port === null) hostnames.add(parts.hostname)
+    else exact.add(parts.authority)
+  }
+  if (!LOOPBACK_HOSTNAME.test(target.hostname) && !exact.has(target.authority) && !hostnames.has(target.hostname)) return false
+  const site = headers?.['sec-fetch-site']
+  if (typeof site === 'string' && site.toLowerCase() === 'cross-site') return false
+  const origin = headers?.origin
+  if (typeof origin === 'string' && origin !== '') {
+    try {
+      if (new URL(origin).host.toLowerCase() !== target.authority) return false
     } catch {
       return false
     }
   }
+  return true
 }
 
 function page() {
@@ -1271,18 +1365,17 @@ export function apply(ctx, config) {
     return { ...bodyPage(selected, payloads, cursor, candidates.length), ...(unavailable ? { unavailable: true } : {}), ...(warning ? { warning } : {}) }
   }
   // The DSH /api browser-trust fence does not cover /errata routes, so this
-  // handler checks the Host header itself: localhost is allowed by default and
-  // additional authorities opt in through config.trustedHosts (mirrors the
-  // fence's DNS-rebinding defense).
+  // handler mirrors it: loopback Hosts are allowed by default, additional
+  // authorities opt in through config.trustedHosts, and browser-marked
+  // cross-site requests are rejected (see isTrustedApiRequest).
   const reviews = new ReviewStore(`${config.dataFile}.reviews.json`)
   const memory = installReviewMemory(ctx, store, reviews)
   const chinese = installReasoningChinese(ctx, reviews, sessionLog)
   const handleReviews = reviewApi({ store, reviews, memory, chinese, threadBodies, readJson: req => readJson(req, 128 * 1024), sendJson, sessions: () => ctx.sessions.list(), sessionLog })
-  const trustedHosts = new Set(['localhost', '127.0.0.1', ...[...(config?.trustedHosts ?? [])].map(host => String(host).trim().toLowerCase()).filter(Boolean)])
+  const trustedHosts = [...(config?.trustedHosts ?? [])]
   const api = async (req, res) => {
     try {
-      const hostname = (typeof req.headers.host === 'string' ? req.headers.host : '').replace(/:\d+$/, '').toLowerCase()
-      if (!trustedHosts.has(hostname)) return sendJson(res, 403, { error: '不被信任的 Host' })
+      if (!isTrustedApiRequest(req.headers, trustedHosts)) return sendJson(res, 403, { error: '请求来源不被信任' })
       const path = new URL(req.url ?? '/', 'http://dsh.local').pathname
       if (path === '/errata/api/reviews' || path.startsWith('/errata/api/reviews/')) return await handleReviews(req, res)
       if (path === '/errata/api/info' && req.method === 'GET') return sendJson(res, 200, PLUGIN_INFO)
@@ -1299,7 +1392,15 @@ export function apply(ctx, config) {
       }
       const branch = /^\/errata\/api\/threads\/([0-9a-f-]+)\/branch$/i.exec(path)
       if (branch !== null && req.method === 'POST') return sendJson(res, 201, { thread: await store.branch(branch[1], await readJson(req)) })
-      if (path === '/errata/api/sessions/sync' && req.method === 'POST') { const body = await readJson(req, MAX_BULK_BODY_BYTES); return sendJson(res, 200, { workspaces: await store.syncSessions(body?.sessions, body?.removedSessionIds) }) }
+      if (path === '/errata/api/sessions/sync' && req.method === 'POST') {
+        const body = await readJson(req, MAX_BULK_BODY_BYTES)
+        const workspaces = await store.syncSessions(body?.sessions, body?.removedSessionIds)
+        // Threads first seen in the DSH list (for example closed sessions from
+        // an earlier run) are stored unprojected; replay their logs in the
+        // background so they reach the map without waiting for a reopen.
+        void store.repairStoredSessions(sessionLog, reportProjectionFailure).catch(reportProjectionFailure)
+        return sendJson(res, 200, { workspaces })
+      }
       const messages = /^\/errata\/api\/threads\/([0-9a-f-]+)\/messages$/i.exec(path)
       if (messages !== null && req.method === 'POST') return sendJson(res, 201, { thread: await store.addMessage(messages[1], (await readJson(req)).text) })
       const full = /^\/errata\/api\/threads\/([0-9a-f-]+)\/full$/i.exec(path)

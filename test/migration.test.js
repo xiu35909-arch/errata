@@ -4,7 +4,7 @@
 // preferences to the `dsh-errata:` prefix once.
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -56,7 +56,7 @@ test('host migration leaves existing data alone and does nothing without legacy 
   assert.equal(await readFile(join(home, 'synapse', 'workspaces.json'), 'utf8'), '{"legacy":true}')
 })
 
-test('host migration copies into a pre-existing empty target directory', async () => {
+test('host migration moves into a pre-existing empty target directory', async () => {
   const home = await mkdtemp(join(tmpdir(), 'errata-migrate-'))
   await mkdir(join(home, 'errata'))
   await mkdir(join(home, 'synapse'))
@@ -66,6 +66,26 @@ test('host migration copies into a pre-existing empty target directory', async (
   assert.equal(migrateLegacyDataDir(dataFile), true)
   assert.equal(await readFile(dataFile, 'utf8'), '{"legacy":true}')
   assert.equal(await readFile(`${dataFile}.reviews.json`, 'utf8'), '{"reviews":[1]}')
+  assert.equal(existsSync(join(home, 'synapse')), false)
+})
+
+test('host migration copies into a non-empty target directory and removes the legacy copies', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'errata-migrate-'))
+  await mkdir(join(home, 'errata'))
+  await writeFile(join(home, 'errata', 'other.txt'), 'keep')
+  await mkdir(join(home, 'synapse'))
+  await writeFile(join(home, 'synapse', 'workspaces.json'), '{"legacy":true}')
+  await writeFile(join(home, 'synapse', 'workspaces.json.reviews.json'), '{"reviews":[1]}')
+  const dataFile = join(home, 'errata', 'workspaces.json')
+  assert.equal(migrateLegacyDataDir(dataFile), true)
+  assert.equal(await readFile(dataFile, 'utf8'), '{"legacy":true}')
+  assert.equal(await readFile(`${dataFile}.reviews.json`, 'utf8'), '{"reviews":[1]}')
+  assert.equal(await readFile(join(home, 'errata', 'other.txt'), 'utf8'), 'keep')
+  // No partial temp files are left behind and the legacy directory is gone.
+  assert.deepEqual((await readdir(join(home, 'errata'))).filter(name => name.includes('.migrating-')), [])
+  assert.equal(existsSync(join(home, 'synapse')), false)
+  // A second run is a no-op because the new file exists.
+  assert.equal(migrateLegacyDataDir(dataFile), false)
 })
 
 test('app.js copies legacy dsh-synapse localStorage keys once without overwriting', () => {

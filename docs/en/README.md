@@ -16,7 +16,7 @@ npm run build
 dsh plugin --profile desktop add "link:$(pwd)"
 ```
 
-Restart DSH completely. Use the `web` profile for CLI Web sessions. Keep the linked checkout in place. This version is distributed through the repository, not npm. The internal plugin identifier remains `dsh-errata` for compatibility with existing installations and data.
+Restart DSH completely. Use the `web` profile for CLI Web sessions. Keep the linked checkout in place. This version is distributed through the repository, not npm. Version 0.6.0 renamed the plugin and its internal identifiers from TraceFix / `dsh-synapse` to `dsh-errata`. Data under `$DSH_HOME/synapse/` and `dsh-synapse:*` browser keys migrate automatically on first start; re-install the plugin under its new name.
 
 ## Review flow
 
