@@ -1,22 +1,22 @@
-# TraceFix
+# Errata
 
 **Make Agent errors visible, correctable, and verifiable.**
 
-TraceFix is a Web plugin for DeepSeek Harness. It combines a conversation map with human review of answers, saved reasoning and tool calls, Chinese summaries and translations, a reviewed error collection, and optional workspace rules for future tasks.
+Errata is a Web plugin for DeepSeek Harness. It combines a conversation map with human review of answers, saved reasoning and tool calls, Chinese summaries and translations, a reviewed error collection, and optional workspace rules for future tasks.
 
 ## Install
 
-This repository is private; your GitHub account needs access. Use Node.js 24 (minimum 22.19.0). The integration has been verified with DSH 0.2.2-rc.5.
+This repository is public. Use Node.js 24 (minimum 22.19.0). The integration has been verified with DSH 0.2.2-rc.5.
 
 ```sh
 gh auth login
-gh repo clone xiu35909-arch/tracefix
-cd tracefix
+gh repo clone xiu35909-arch/errata
+cd errata
 npm run build
 dsh plugin --profile desktop add "link:$(pwd)"
 ```
 
-Restart DSH completely. Use the `web` profile for CLI Web sessions. Keep the linked checkout in place. This version is distributed through the repository, not npm. The internal plugin identifier remains `dsh-synapse` for compatibility with existing installations and data.
+Restart DSH completely. Use the `web` profile for CLI Web sessions. Keep the linked checkout in place. This version is distributed through the repository, not npm. The internal plugin identifier remains `dsh-errata` for compatibility with existing installations and data.
 
 ## Review flow
 

@@ -11,7 +11,7 @@ import { installReviewMemory } from '../review-memory.js'
 const require = createRequire(process.env.DSH_SYSTEM_PROMPT_PACKAGE)
 const { Context } = require('@deepseek-ai/cordis')
 const { SystemPrompt } = require('@deepseek-ai/dsh-system-prompt')
-const directory = await mkdtemp(join(tmpdir(), 'synapse-native-memory-'))
+const directory = await mkdtemp(join(tmpdir(), 'errata-native-memory-'))
 try {
   const file = join(directory, 'reviews.json')
   const reviews = new ReviewStore(file)
@@ -29,15 +29,15 @@ try {
   const context = { agent: { session } }
   const input = { kind: 'enter', messages: [{ text: '新的预算问题' }] }
   const assembly = await prompt.assemble(context)
-  assert.equal(assembly.contexts.find(c => c.name === 'synapse:review-memory').text, '')
+  assert.equal(assembly.contexts.find(c => c.name === 'errata:review-memory').text, '')
   assert.equal(await ctx.waterfall('agent/pre-step', context, async () => input), input)
   const admitted = prompt.refreshContext(assembly, context)
-  assert.match(admitted.contexts.find(c => c.name === 'synapse:review-memory').text, /预算规则 \{\{literal\}\}/)
-  assert.equal(admitted.contexts.find(c => c.name === 'synapse:review-memory').interpolate, false)
+  assert.match(admitted.contexts.find(c => c.name === 'errata:review-memory').text, /预算规则 \{\{literal\}\}/)
+  assert.equal(admitted.contexts.find(c => c.name === 'errata:review-memory').interpolate, false)
   const resumed = await prompt.assemble(context)
-  assert.match(resumed.contexts.find(c => c.name === 'synapse:review-memory').text, /确认总额和人数/)
+  assert.match(resumed.contexts.find(c => c.name === 'errata:review-memory').text, /确认总额和人数/)
   await reviews.setMemory('w', false)
   await ctx.waterfall('agent/pre-step', context, async () => input)
-  assert.equal(prompt.refreshContext(resumed, context).contexts.find(c => c.name === 'synapse:review-memory').text, '')
+  assert.equal(prompt.refreshContext(resumed, context).contexts.find(c => c.name === 'errata:review-memory').text, '')
   console.log('PASS: installed DSH registry, persistent reload, native pre-step, request refresh, literal rules, and rule withdrawal; no model call.')
 } finally { await rm(directory, { recursive: true, force: true }) }

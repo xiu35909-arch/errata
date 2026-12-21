@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { WorkspaceStore } from '../index.js'
 
 test('a second writer does not overwrite or release the first lock', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'synapse-lock-'))
+  const dir = await mkdtemp(join(tmpdir(), 'errata-lock-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const dataFile = join(dir, 'workspaces.json')
   const first = new WorkspaceStore(dataFile)
@@ -16,7 +16,7 @@ test('a second writer does not overwrite or release the first lock', async t => 
   const second = new WorkspaceStore(dataFile)
   await second.ready
   await assert.rejects(second.save(), error => {
-    assert.equal(error.code, 'SYNAPSE_STORE_LOCKED')
+    assert.equal(error.code, 'ERRATA_STORE_LOCKED')
     return true
   })
   assert.match(await readFile(`${dataFile}.lock`, 'utf8'), /^\d+:[0-9a-f-]+\n$/)
@@ -31,7 +31,7 @@ test('a second writer does not overwrite or release the first lock', async t => 
 })
 
 test('takes over a lock left by a dead process', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'synapse-lock-stale-'))
+  const dir = await mkdtemp(join(tmpdir(), 'errata-lock-stale-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const dataFile = join(dir, 'workspaces.json')
   const store = new WorkspaceStore(dataFile)

@@ -82,7 +82,7 @@ function canvas() {
 }
 
 async function fixture(t, threads = [oldThread()]) {
-  const directory = await mkdtemp(join(tmpdir(), 'synapse-real-turns-'))
+  const directory = await mkdtemp(join(tmpdir(), 'errata-real-turns-'))
   const dataFile = join(directory, 'state.json')
   const original = { version: 5, hiddenSessionIds: [], workspaces: [{
     id: '22222222-2222-4222-8222-222222222222', kind: 'dsh', cwd: 'C:\\test', title: '测试',
@@ -144,7 +144,7 @@ test('first installation imports existing sessions and forks, then keeps live tu
     inheritedEventCount: 0, snapshotEvents: () => raw }
   const child = { id: 'child', title: '已有分支', header: { cwd: 'C:\\test', parentSession: 'parent' },
     inheritedEventCount: 90, snapshotEvents: () => childRaw }
-  // A fresh install has no Synapse data. DSH may restore children first.
+  // A fresh install has no Errata data. DSH may restore children first.
   await store.projectSession(child, child.inheritedEventCount)
   await store.projectSession(parent)
   await store.syncSessions([{ id: 'parent', cwd: 'C:\\test', title: parent.title },
@@ -530,13 +530,13 @@ test('closed-session startup repair and full bodies work through a real HTTP ser
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise(resolve => server.close(resolve)))
   const origin = `http://127.0.0.1:${server.address().port}`
-  const response = await fetch(`${origin}/synapse/api/threads/query`, {
+  const response = await fetch(`${origin}/errata/api/threads/query`, {
     method: 'POST', body: JSON.stringify({ sessionIds: ['session-old'] }),
   })
   assert.equal(response.status, 200)
   const { threads } = await response.json()
   assert.equal(canvas().cards(threads).length, 1)
-  const bodyResponse = await fetch(`${origin}/synapse/api/threads/${threads[0].id}/full?seqs=20,50`)
+  const bodyResponse = await fetch(`${origin}/errata/api/threads/${threads[0].id}/full?seqs=20,50`)
   assert.equal(bodyResponse.status, 200)
   const body = await bodyResponse.json()
   assert.equal(body.messages['20'].text, '')

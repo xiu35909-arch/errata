@@ -7,7 +7,7 @@ import { ReviewStore } from '../reviews.js'
 import { installReviewMemory } from '../review-memory.js'
 
 async function fixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'synapse-memory-'))
+  const directory = await mkdtemp(join(tmpdir(), 'errata-memory-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const file = join(directory, 'reviews.json')
   const reviews = new ReviewStore(file)

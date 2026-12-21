@@ -1,6 +1,6 @@
 // Browser-only helpers, with no dependency on DSH or a DOM. Byte accounting
 // uses UTF-16 string storage plus object/key allowances, not exact heap size.
-const SynapseCache = (() => {
+const ErrataCache = (() => {
   const LIMITS = Object.freeze({
     bodyBytes: 16 * 1024 * 1024, bodyEntries: 512,
     markdownBytes: 4 * 1024 * 1024, markdownEntries: 256,
@@ -246,7 +246,7 @@ const SynapseCache = (() => {
         while (this.jobs.has(job) && !job.controller.signal.aborted) {
           const threadId = job.entries[0].threadId
           const seqs = job.entries.map(entry => entry.seq)
-          const response = await this.request(`/synapse/api/threads/${threadId}/full?seqs=${seqs.join(',')}&cursor=${cursor}&limit=${this.batch}`, job.controller.signal)
+          const response = await this.request(`/errata/api/threads/${threadId}/full?seqs=${seqs.join(',')}&cursor=${cursor}&limit=${this.batch}`, job.controller.signal)
           if (!this.jobs.has(job) || job.controller.signal.aborted) return
           for (const [seq, payload] of Object.entries(response.messages ?? {})) {
             const entry = job.entries.find(item => item.seq === Number(seq))

@@ -41,7 +41,7 @@ export function installReasoningChinese(ctx, reviews, sessionLog) {
         const effort = model.reasoning?.efforts[0]?.id
         return { ...controls, ...(effort === undefined ? {} : { reasoningEffort: effort }) }
       })
-      const options = { ...call.config, system: SYSTEM, messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ text: source.text }) }] }], purpose: 'synapse-reasoning-translation', signal }
+      const options = { ...call.config, system: SYSTEM, messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ text: source.text }) }] }], purpose: 'errata-reasoning-translation', signal }
       const blocks = new Map()
       let finish
       for await (const chunk of call.stream(options)) {

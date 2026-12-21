@@ -81,26 +81,26 @@ async function waitForState(dataFile, predicate) {
 }
 
 test('mounts its own routes on the existing DSH Web Server', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-apply-routes-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-apply-routes-'))
   const host = hostContext()
 
   apply(host.ctx, { dataFile: join(directory, 'state.json') })
 
   assert.deepEqual(host.routes, [
-    { kind: 'exact', path: '/synapse' },
-    { kind: 'exact', path: '/synapse/' },
-    { kind: 'exact', path: '/synapse/app.js' },
-    { kind: 'exact', path: '/synapse/browser-cache.js' },
-    { kind: 'exact', path: '/synapse/review-ui.js' },
-    { kind: 'exact', path: '/synapse/review.css' },
-    { kind: 'exact', path: '/synapse/styles.css' },
-    { kind: 'exact', path: '/synapse/deepseek-mark.svg' },
-    { kind: 'prefix', path: '/synapse/api' },
+    { kind: 'exact', path: '/errata' },
+    { kind: 'exact', path: '/errata/' },
+    { kind: 'exact', path: '/errata/app.js' },
+    { kind: 'exact', path: '/errata/browser-cache.js' },
+    { kind: 'exact', path: '/errata/review-ui.js' },
+    { kind: 'exact', path: '/errata/review.css' },
+    { kind: 'exact', path: '/errata/styles.css' },
+    { kind: 'exact', path: '/errata/deepseek-mark.svg' },
+    { kind: 'prefix', path: '/errata/api' },
   ])
 })
 
 test('replays the sessions already live at mount through snapshotEvents()', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-apply-replay-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-apply-replay-'))
   const dataFile = join(directory, 'state.json')
   const host = hostContext({
     sessions: [hostSession({
@@ -121,7 +121,7 @@ test('replays the sessions already live at mount through snapshotEvents()', asyn
 })
 
 test('projects only the child-owned tail of a fork through inheritedEventCount', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-apply-fork-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-apply-fork-'))
   const dataFile = join(directory, 'state.json')
   const host = hostContext({
     sessions: [hostSession({
@@ -147,7 +147,7 @@ test('projects only the child-owned tail of a fork through inheritedEventCount',
 })
 
 test('projects committed events delivered through the global session feed', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-apply-feed-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-apply-feed-'))
   const dataFile = join(directory, 'state.json')
   const session = hostSession({ id: 'session-feed', cwd: 'C:\\work\\feed', events: [] })
   const host = hostContext({ sessions: [session] })
@@ -160,7 +160,7 @@ test('projects committed events delivered through the global session feed', asyn
 })
 
 test('tracks a session created after mount', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-apply-created-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-apply-created-'))
   const dataFile = join(directory, 'state.json')
   const host = hostContext()
 

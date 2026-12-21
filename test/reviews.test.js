@@ -8,7 +8,7 @@ import { ReviewStore, reviewPrompt, ruleContext } from '../reviews.js'
 const input = { quote: '人均预算 1400', category: 'requirement', scope: 'session', issue: '把总预算当成人均', reason: '用户明确写了总预算', expected: '总额不超过 1400', prevention: '区分总预算和人均预算，先核对单位' }
 const source = { workspaceId: 'w', threadId: 't', sessionId: 's', sourceSeq: 2, text: '方案按人均预算 1400 安排。', question: '7 人团建，总预算 1400', partial: false }
 async function fixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'synapse-review-'))
+  const directory = await mkdtemp(join(tmpdir(), 'errata-review-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const file = join(directory, 'reviews.json')
   return { file, store: new ReviewStore(file) }

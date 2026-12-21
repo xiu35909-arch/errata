@@ -1,4 +1,4 @@
-# TraceFix development
+# Errata development
 
 ## Requirements
 
@@ -17,7 +17,7 @@ The automated suite covers map behavior, body limits, original-evidence validati
 
 ## GitHub Actions
 
-`main-tests.yml` runs the build and full tests on pushes to `main`. `pr-tests.yml` does the same for pull requests. This private repository has no automatic npm publication workflow.
+`main-tests.yml` runs the build and full tests on pushes to `main`. `pr-tests.yml` does the same for pull requests. This repository has no automatic npm publication workflow.
 
 ## Local plugin loading
 

@@ -15,7 +15,7 @@ const call = seq => ({ type: 'tool/call', seq, time: seq + 1, data: { turn: 1, s
 const result = (seq, error) => ({ type: 'tool/result', seq, time: seq + 1, data: { turn: 1, step: 1, error, message: { source: { callId: 'c1' } } } })
 
 async function fixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'synapse-projection-noop-'))
+  const directory = await mkdtemp(join(tmpdir(), 'errata-projection-noop-'))
   const dataFile = join(directory, 'state.json')
   const store = new WorkspaceStore(dataFile)
   await store.ready
@@ -201,7 +201,7 @@ test('todo, cancellation and failure events remain projectable', async t => {
 })
 
 test('host filters before batching and skips unused thread clones for replay and live events', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'synapse-noop-host-'))
+  const directory = await mkdtemp(join(tmpdir(), 'errata-noop-host-'))
   const listeners = new Map()
   const routes = []
   const failures = []
@@ -225,8 +225,8 @@ test('host filters before batching and skips unused thread clones for replay and
     effect: effect => effect(),
     webServer: { register(route) { routes.push(route); return () => {} } },
   }, { dataFile: join(directory, 'state.json') })
-  await routes.find(route => route.path === '/synapse/api').handler(
-    { headers: { host: 'localhost' }, url: '/synapse/api/workspaces', method: 'GET' },
+  await routes.find(route => route.path === '/errata/api').handler(
+    { headers: { host: 'localhost' }, url: '/errata/api/workspaces', method: 'GET' },
     { writeHead() {}, end() {} },
   )
   const active = session('s1', [user(0)])

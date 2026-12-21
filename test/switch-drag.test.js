@@ -91,7 +91,7 @@ test('round-trips the stored position and ignores junk', () => {
 })
 
 test('the pill ships a grip wired for pointer, keyboard, reset and cleanup', () => {
-  assert.match(source, /class="dsh-synapse-grip"/)
+  assert.match(source, /class="dsh-errata-grip"/)
   assert.match(source, /grip\.addEventListener\('pointerdown'/)
   assert.match(source, /grip\.setPointerCapture\(event\.pointerId\)/)
   assert.match(source, /grip\.addEventListener\('pointermove'/)
@@ -103,6 +103,6 @@ test('the pill ships a grip wired for pointer, keyboard, reset and cleanup', () 
   assert.match(source, /window\.addEventListener\('resize', keepSwitchInView\)/)
   assert.match(source, /window\.removeEventListener\('resize', keepSwitchInView\)/)
   // The grab handle must not become a drag region of the window chrome.
-  assert.match(source, /\.dsh-synapse-grip\{[^}]*cursor:grab[^}]*\}/)
-  assert.match(source, /\.dsh-synapse-grip\{[^}]*\-webkit-app-region:no-drag/)
+  assert.match(source, /\.dsh-errata-grip\{[^}]*cursor:grab[^}]*\}/)
+  assert.match(source, /\.dsh-errata-grip\{[^}]*\-webkit-app-region:no-drag/)
 })

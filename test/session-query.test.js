@@ -8,7 +8,7 @@ import { apply, WorkspaceStore } from '../index.js'
 import packageMetadata from '../package.json' with { type: 'json' }
 
 async function fixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'synapse-session-query-'))
+  const directory = await mkdtemp(join(tmpdir(), 'errata-session-query-'))
   const dataFile = join(directory, 'state.json')
   const store = new WorkspaceStore(dataFile)
   t.after(() => {
@@ -50,9 +50,9 @@ test('session query API returns partial matches and retains validation and Host 
     logger: { warn() {}, error() {} },
     sessions: { list() { throw new Error('a selector query must not read session bodies') } },
     effect: effect => effect(),
-    webServer: { register(route) { if (route.path === '/synapse/api') handler = route.handler; return () => {} } },
+    webServer: { register(route) { if (route.path === '/errata/api') handler = route.handler; return () => {} } },
   }, { dataFile, autoProjection: false })
-  async function request(body, { host = 'localhost:3000', method = 'POST', url = '/synapse/api/threads/query' } = {}) {
+  async function request(body, { host = 'localhost:3000', method = 'POST', url = '/errata/api/threads/query' } = {}) {
     const req = Readable.from([Buffer.from(JSON.stringify(body))])
     Object.assign(req, { headers: { host }, method, url })
     let status
@@ -71,13 +71,13 @@ test('session query API returns partial matches and retains validation and Host 
   assert.equal((await request({ sessionIds: [] }, { method: 'GET' })).status, 404)
   assert.equal((await request({ sessionIds: ['x'.repeat(33 * 1024)] })).status, 200)
   assert.equal((await request({ sessionIds: ['x'.repeat(4 * 1024 * 1024)] })).status, 400)
-  const infoRequest = options => request({}, { method: 'GET', url: '/synapse/api/info', ...options })
+  const infoRequest = options => request({}, { method: 'GET', url: '/errata/api/info', ...options })
   const before = await readFile(dataFile, 'utf8')
   const info = await infoRequest()
   assert.equal(info.status, 200)
   assert.deepEqual(info.body, {
     name: packageMetadata.name, version: packageMetadata.version,
-    build: packageMetadata.synapseBuild ?? 'release',
+    build: packageMetadata.errataBuild ?? 'release',
   })
   const loadedVersion = packageMetadata.version
   try {

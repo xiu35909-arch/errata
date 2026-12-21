@@ -10,7 +10,7 @@ const snippet = (from, to) => {
   assert.ok(start >= 0 && end > start, `missing source boundary: ${from}`)
   return source.slice(start, end)
 }
-const key = 'dsh-synapse:preferences:v1'
+const key = 'dsh-errata:preferences:v1'
 const defaults = { zoomSpeed: 'standard', wheelBehavior: 'pan', sendShortcut: 'modifier-enter', readingSize: 'standard', theme: 'host' }
 const plain = value => JSON.parse(JSON.stringify(value))
 
@@ -34,15 +34,15 @@ function harness({ saved = null, storageDenied = false } = {}) {
       setItem(name, value) { if (storageDenied) throw new Error('denied'); storage.set(name, value) },
     },
     cancelCanvasZoom() { cancellations++ },
-    persistQuickPhrases() { storage.set('dsh-synapse:quick-phrases:v1', JSON.stringify(state.quickPhrases)) },
+    persistQuickPhrases() { storage.set('dsh-errata:quick-phrases:v1', JSON.stringify(state.quickPhrases)) },
     window: { location: { origin: 'http://localhost' }, addEventListener: (type, listener) => listeners.set(type, listener) },
   })
   vm.runInContext([
     snippet('const PREFERENCES_KEY =', 'const DEFAULT_QUICK_PHRASES ='),
-    snippet("window.addEventListener('message', event =>", "post('synapse:request-current')"),
+    snippet("window.addEventListener('message', event =>", "post('errata:request-current')"),
   ].join('\n'), context)
   const theme = dark => listeners.get('message')({
-    origin: 'http://localhost', data: { source: 'dsh-synapse', type: 'synapse:theme', dark },
+    origin: 'http://localhost', data: { source: 'dsh-errata', type: 'errata:theme', dark },
   })
   return { context, state, storage, dataset, theme, get cancellations() { return cancellations } }
 }
@@ -137,7 +137,7 @@ test('editing first-run quick phrases never changes the defaults used by Restore
   for (const stored of [null, '{bad json']) {
     const errors = []
     const context = vm.createContext({
-      QUICK_PHRASES_KEY: 'dsh-synapse:quick-phrases:v1',
+      QUICK_PHRASES_KEY: 'dsh-errata:quick-phrases:v1',
       state: {}, localStorage: { getItem: () => stored, setItem() {} },
       setError: message => errors.push(message), render() {},
     })

@@ -7,7 +7,7 @@ import test from 'node:test'
 import { apply, WorkspaceStore } from '../index.js'
 
 async function fixture(t, llm) {
-  const directory = await mkdtemp(join(tmpdir(), 'synapse-review-api-'))
+  const directory = await mkdtemp(join(tmpdir(), 'errata-review-api-'))
   const dataFile = join(directory, 'state.json')
   const events = [
     { seq: 0, type: 'user/message', data: { content: [{ type: 'text', text: '总预算 1400' }] } },
@@ -26,12 +26,12 @@ async function fixture(t, llm) {
   const sessions = [session]
   apply({ llm, sessions: { list: () => sessions }, effect: fn => fn(), logger: { warn() {}, error() {} },
     inject(_deps, apply) { apply(this) }, systemPrompt: { context() {} }, on() {},
-    webServer: { register(route) { if (route.path === '/synapse/api') handler = route.handler; return () => {} } },
+    webServer: { register(route) { if (route.path === '/errata/api') handler = route.handler; return () => {} } },
   }, { dataFile, autoProjection: false })
   t.after(() => rm(directory, { recursive: true, force: true }))
   async function request(path, method = 'GET', data, host = 'localhost') {
     const req = Readable.from(data === undefined ? [] : [Buffer.from(JSON.stringify(data))])
-    Object.assign(req, { url: `/synapse/api/reviews${path}`, method, headers: { host, 'content-type': 'application/json' } })
+    Object.assign(req, { url: `/errata/api/reviews${path}`, method, headers: { host, 'content-type': 'application/json' } })
     let status, body
     await handler(req, { writeHead(code) { status = code }, end(value) { body = JSON.parse(value) } })
     return { status, body }

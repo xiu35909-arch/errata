@@ -1,8 +1,8 @@
 {
-  "name": "dsh-synapse",
-  "version": "0.5.13",
-  "synapseBuild": "tracefix-2026-12-03",
-  "description": "TraceFix: human review, reasoning translation and error memory for DeepSeek Harness.",
+  "name": "dsh-errata",
+  "version": "0.6.0",
+  "errataBuild": "errata-2026-12-21",
+  "description": "Errata: human review, reasoning translation and error memory for DeepSeek Harness.",
   "type": "module",
   "main": "index.js",
   "exports": {

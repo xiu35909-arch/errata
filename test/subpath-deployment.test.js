@@ -14,8 +14,8 @@ const between = (source, start, end) => {
   assert(from >= 0 && to > from, `Missing source markers: ${start}`)
   return source.slice(from, to)
 }
-const page = vm.runInNewContext(`(${between(sources['index.js'], 'function page()', '/** Mount Synapse routes')})`)()
-const redirect = /path: '\/synapse', handler: ([^\n]+?) \}\), 'synapse: redirect'/.exec(sources['index.js'])
+const page = vm.runInNewContext(`(${between(sources['index.js'], 'function page()', '/** Mount Errata routes')})`)()
+const redirect = /path: '\/errata', handler: ([^\n]+?) \}\), 'errata: redirect'/.exec(sources['index.js'])
 assert(redirect, 'Missing map redirect handler')
 const redirectHandler = vm.runInNewContext(`(${redirect[1]})`)
 const iframePath = /<iframe[^>]*\bsrc="([^"]+)"/.exec(sources['client.js'])?.[1]
@@ -40,19 +40,19 @@ for (const prefix of ['/', '/dsh/', '/tools/dsh/']) {
       }
       const upstreamPath = `/${url.pathname.slice(prefix.length)}`
       requests.push({ publicPath: url.pathname, upstreamPath, method: req.method, query: url.searchParams })
-      if (upstreamPath === '/synapse') return redirectHandler(req, res)
-      if (upstreamPath === '/synapse/') {
+      if (upstreamPath === '/errata') return redirectHandler(req, res)
+      if (upstreamPath === '/errata/') {
         res.writeHead(200, { 'content-type': 'text/html' })
         res.end(page)
         return
       }
-      const asset = upstreamPath.replace(/^\/synapse\//, '')
+      const asset = upstreamPath.replace(/^\/errata\//, '')
       if (Object.hasOwn(sources, asset) && asset !== 'index.js' && asset !== 'client.js') {
         res.writeHead(200)
         res.end(sources[asset])
         return
       }
-      if (upstreamPath.startsWith('/synapse/api/')) {
+      if (upstreamPath.startsWith('/errata/api/')) {
         res.writeHead(200, { 'content-type': 'application/json' })
         const seqs = url.searchParams.get('seqs')?.split(',') ?? []
         res.end(JSON.stringify({ ok: true, messages: Object.fromEntries(seqs.map(seq => [seq, { text: `full ${seq}` }])), nextCursor: null }))
@@ -67,7 +67,7 @@ for (const prefix of ['/', '/dsh/', '/tools/dsh/']) {
     // The Host's <base href="./"> points to this public directory.
     const hostBase = `${origin}${prefix}`
     const mapUrl = new URL(iframePath, hostBase)
-    assert.equal(mapUrl.pathname, `${prefix}synapse/`)
+    assert.equal(mapUrl.pathname, `${prefix}errata/`)
     const documentResponse = await fetch(mapUrl)
     assert.equal(documentResponse.status, 200)
     const html = await documentResponse.text()
@@ -75,14 +75,14 @@ for (const prefix of ['/', '/dsh/', '/tools/dsh/']) {
     const mapBase = new URL(basePath, documentResponse.url)
     for (const match of html.matchAll(/<(?:link|script)\b[^>]*(?:href|src)="([^"]+)"/g)) {
       const assetUrl = new URL(match[1], mapBase)
-      assert(assetUrl.pathname.startsWith(`${prefix}synapse/`))
+      assert(assetUrl.pathname.startsWith(`${prefix}errata/`))
       assert.equal((await fetch(assetUrl)).status, 200, assetUrl.href)
     }
     const logoUrl = new URL(logoPath, new URL('styles.css', mapBase))
-    assert.equal(logoUrl.pathname, `${prefix}synapse/deepseek-mark.svg`)
+    assert.equal(logoUrl.pathname, `${prefix}errata/deepseek-mark.svg`)
     assert.equal((await fetch(logoUrl)).status, 200)
 
-    // Direct bookmarks without the trailing slash must not redirect to /synapse.
+    // Direct bookmarks without the trailing slash must not redirect to /errata.
     const noSlash = new URL(mapUrl.href)
     noSlash.pathname = noSlash.pathname.slice(0, -1)
     const redirected = await fetch(noSlash)
@@ -90,15 +90,15 @@ for (const prefix of ['/', '/dsh/', '/tools/dsh/']) {
     assert.equal(redirected.url, mapUrl.href)
 
     const syncUrl = new URL(syncPath, hostBase)
-    assert.equal(syncUrl.pathname, `${prefix}synapse/api/sessions/sync`)
+    assert.equal(syncUrl.pathname, `${prefix}errata/api/sessions/sync`)
     assert.equal((await fetch(syncUrl, { method: 'POST' })).status, 200)
     const context = vm.createContext({ URL, fetch, document: { baseURI: mapBase.href } })
     vm.runInContext(`${apiSource}\nglobalThis.mapApi = api`, context)
     for (const [path, options] of [
-      ['/synapse/api/workspaces', {}],
-      ['/synapse/api/threads/query', { method: 'POST', body: '{"sessionIds":[]}' }],
-      ['/synapse/api/threads/thread-1', { method: 'DELETE' }],
-      ['/synapse/api/threads/thread-1/branch', { method: 'POST', body: '{}' }],
+      ['/errata/api/workspaces', {}],
+      ['/errata/api/threads/query', { method: 'POST', body: '{"sessionIds":[]}' }],
+      ['/errata/api/threads/thread-1', { method: 'DELETE' }],
+      ['/errata/api/threads/thread-1/branch', { method: 'POST', body: '{}' }],
     ]) {
       assert.equal((await context.mapApi(path, options)).ok, true)
       const last = requests.at(-1)
@@ -108,7 +108,7 @@ for (const prefix of ['/', '/dsh/', '/tools/dsh/']) {
     }
 
     const cacheContext = vm.createContext({ AbortController })
-    vm.runInContext(`${sources['browser-cache.js']}\nglobalThis.helpers = SynapseCache`, cacheContext)
+    vm.runInContext(`${sources['browser-cache.js']}\nglobalThis.helpers = ErrataCache`, cacheContext)
     const { BodyCache, BodyLoader } = cacheContext.helpers
     const cache = new BodyCache()
     const loader = new BodyLoader({ cache, request: (path, signal) => context.mapApi(path, { signal }) })
@@ -116,8 +116,8 @@ for (const prefix of ['/', '/dsh/', '/tools/dsh/']) {
     await loader.idle()
     assert.equal(cache.get('thread-1', 42, 'r')?.text, 'full 42')
     const bodyRequest = requests.at(-1)
-    assert.equal(bodyRequest.publicPath, `${prefix}synapse/api/threads/thread-1/full`)
-    assert.equal(bodyRequest.upstreamPath, '/synapse/api/threads/thread-1/full')
+    assert.equal(bodyRequest.publicPath, `${prefix}errata/api/threads/thread-1/full`)
+    assert.equal(bodyRequest.upstreamPath, '/errata/api/threads/thread-1/full')
     assert.equal(bodyRequest.query.get('seqs'), '42')
     assert.equal(bodyRequest.query.get('cursor'), '0')
   })

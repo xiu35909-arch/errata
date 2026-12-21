@@ -11,12 +11,12 @@ import { installReasoningChinese } from '../reasoning-zh.js'
 const require = createRequire(process.env.DSH_LLM_PACKAGE)
 const { Context } = require('@deepseek-ai/cordis')
 const { LlmRuntime, LlmAdapter } = require('@deepseek-ai/dsh-llm')
-const directory = await mkdtemp(join(tmpdir(), 'synapse-native-zh-'))
+const directory = await mkdtemp(join(tmpdir(), 'errata-native-zh-'))
 let calls = 0
 class LocalAdapter extends LlmAdapter {
   async *stream(options) {
     calls++
-    assert.equal(options.provider, 'synapse-fixture')
+    assert.equal(options.provider, 'errata-fixture')
     assert.equal(options.model, 'fixture-model')
     assert.equal(options.tools, undefined)
     assert.equal(options.sessionId, undefined)
@@ -29,8 +29,8 @@ class LocalAdapter extends LlmAdapter {
 }
 try {
   const runtime = new LlmRuntime(new Context())
-  runtime.registerAdapter(['synapse-fixture'], new LocalAdapter())
-  const events = [{ seq: 1, type: 'assistant/message', data: { message: { source: { provider: 'synapse-fixture', model: 'fixture-model' } } } }]
+  runtime.registerAdapter(['errata-fixture'], new LocalAdapter())
+  const events = [{ seq: 1, type: 'assistant/message', data: { message: { source: { provider: 'errata-fixture', model: 'fixture-model' } } } }]
   const host = { llm: runtime, sessions: { list: () => [{ id: 'fixture', snapshotEvents: () => events }] }, inject(_deps, fn) { fn(this) }, effect(fn) { fn() } }
   const language = installReasoningChinese(host, new ReviewStore(join(directory, 'reviews.json')), {})
   const source = { workspaceId: 'w', threadId: 't', sessionId: 'fixture', sourceSeq: 1, text: 'I assume this is per person, but have not checked.', partial: false }

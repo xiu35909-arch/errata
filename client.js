@@ -1,10 +1,10 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-synapse',
+  id: 'dsh-errata',
   factory: () => {
     const module = { exports: {} }
     // Consumer identity for owned Session references. The Client records
     // positive reference counts per source; nothing else reads this string.
-    const SESSION_SOURCE = 'synapse'
+    const SESSION_SOURCE = 'errata'
     // Shown when a Session is gone or no longer reachable from this browser.
     const NO_SESSION = '关联的 DSH 会话已不可用'
     const currentSession = ctx => {
@@ -39,10 +39,31 @@ window.__ModuleLoader__.load({
       return Array.isArray(snapshot.archivedSessionIds) ? snapshot.archivedSessionIds.map(String) : []
     }
 
+    // Preferences written by the old `dsh-synapse:` prefix are copied once so
+    // the switch pill and canvas layout survive the rename. Runs before the
+    // drag helpers below, which the unit test loads in isolation.
+    function migrateLegacyStorage(storage) {
+      try {
+        const legacyPrefix = 'dsh-synapse:'
+        const currentPrefix = 'dsh-errata:'
+        const legacyKeys = []
+        for (let index = 0; index < storage.length; index += 1) {
+          const key = storage.key(index)
+          if (key !== null && key.startsWith(legacyPrefix)) legacyKeys.push(key)
+        }
+        for (const key of legacyKeys) {
+          const next = currentPrefix + key.slice(legacyPrefix.length)
+          const value = storage.getItem(key)
+          if (value !== null && storage.getItem(next) === null) storage.setItem(next, value)
+        }
+      } catch { /* private mode */ }
+    }
+    migrateLegacyStorage(window.localStorage)
+
     // The pill can be dragged anywhere it stays reachable; the position survives
     // reloads. Kept next to the module so the drag arithmetic is testable without
     // a DOM (see test/switch-drag.test.js).
-    const SWITCH_POSITION_KEY = 'dsh-synapse:switch-position:v1'
+    const SWITCH_POSITION_KEY = 'dsh-errata:switch-position:v1'
     const SWITCH_MARGIN = 8
     const SWITCH_STEP = 8
 
@@ -100,7 +121,7 @@ window.__ModuleLoader__.load({
       // as two switches at different offsets. Drop whatever a previous instance
       // left behind, including a pill the reverted header-slot build moved into
       // the Conversation header.
-      for (const stale of document.querySelectorAll('.dsh-synapse-host, .dsh-synapse-switch')) stale.remove()
+      for (const stale of document.querySelectorAll('.dsh-errata-host, .dsh-errata-switch')) stale.remove()
       const style = document.createElement('style')
       // One coordinate, in both views. The switch is a page-level control, so it
       // never takes part in the Conversation header layout: seating it in a slot
@@ -113,13 +134,13 @@ window.__ModuleLoader__.load({
       //     rightward (title, lineage and agent-preset chips). Half the sidebar
       //     width puts the pill over the centre of the content area instead of
       //     the window; `min()` pulls it back in on narrow windows.
-      style.textContent = '.dsh-synapse-switch{position:fixed;z-index:200;top:calc(var(--dsh-frame-chrome-top,var(--dsh-frame-top-clearance,0px)) + 12px);left:min(calc(50% + 130px),calc(100% - 96px));display:flex;gap:2px;transform:translateX(-50%);border:1px solid #d1d5db;border-radius:999px;background:rgba(255,255,255,.96);padding:3px;backdrop-filter:blur(10px);-webkit-app-region:no-drag;box-shadow:0 2px 8px rgba(17,24,39,.1)}.dsh-synapse-switch button{height:28px;border:0;border-radius:999px;background:transparent;padding:0 11px;color:#6b7280;font:600 12px Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap;-webkit-app-region:no-drag}.dsh-synapse-switch button:hover{background:#f3f4f6;color:#111827}.dsh-synapse-switch button.active{background:#111827;color:#fff}.dsh-synapse-switch button:focus-visible{outline:2px solid #111827;outline-offset:2px}.dsh-synapse-overlay{position:fixed;z-index:100;inset:var(--dsh-frame-chrome-top,var(--dsh-frame-top-clearance,0px)) 0 0 0;background:#f5f7fa}.dsh-synapse-overlay.is-opening{visibility:hidden}.dsh-synapse-overlay[hidden]{display:none}.dsh-synapse-overlay iframe{display:block;width:100%;height:100%;border:0}html[data-fullscreen] .dsh-synapse-overlay{top:0}html[data-fullscreen] .dsh-synapse-switch{top:12px}.dsh-synapse-grip{display:grid;width:16px;height:28px;place-items:center;border-radius:999px;color:#9ca3af;background:transparent;cursor:grab;touch-action:none;-webkit-app-region:no-drag}.dsh-synapse-grip:hover{background:#f3f4f6;color:#4b5563}.dsh-synapse-grip:focus-visible{outline:2px solid #111827;outline-offset:2px}.dsh-synapse-grip svg{width:8px;height:14px;fill:currentColor}.dsh-synapse-switch.is-dragging .dsh-synapse-grip{cursor:grabbing}.dsh-synapse-drag-hole{position:fixed;left:0;right:0;z-index:0;pointer-events:none;-webkit-app-region:no-drag}'
+      style.textContent = '.dsh-errata-switch{position:fixed;z-index:200;top:calc(var(--dsh-frame-chrome-top,var(--dsh-frame-top-clearance,0px)) + 12px);left:min(calc(50% + 130px),calc(100% - 96px));display:flex;gap:2px;transform:translateX(-50%);border:1px solid #d1d5db;border-radius:999px;background:rgba(255,255,255,.96);padding:3px;backdrop-filter:blur(10px);-webkit-app-region:no-drag;box-shadow:0 2px 8px rgba(17,24,39,.1)}.dsh-errata-switch button{height:28px;border:0;border-radius:999px;background:transparent;padding:0 11px;color:#6b7280;font:600 12px Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap;-webkit-app-region:no-drag}.dsh-errata-switch button:hover{background:#f3f4f6;color:#111827}.dsh-errata-switch button.active{background:#111827;color:#fff}.dsh-errata-switch button:focus-visible{outline:2px solid #111827;outline-offset:2px}.dsh-errata-overlay{position:fixed;z-index:100;inset:var(--dsh-frame-chrome-top,var(--dsh-frame-top-clearance,0px)) 0 0 0;background:#f5f7fa}.dsh-errata-overlay.is-opening{visibility:hidden}.dsh-errata-overlay[hidden]{display:none}.dsh-errata-overlay iframe{display:block;width:100%;height:100%;border:0}html[data-fullscreen] .dsh-errata-overlay{top:0}html[data-fullscreen] .dsh-errata-switch{top:12px}.dsh-errata-grip{display:grid;width:16px;height:28px;place-items:center;border-radius:999px;color:#9ca3af;background:transparent;cursor:grab;touch-action:none;-webkit-app-region:no-drag}.dsh-errata-grip:hover{background:#f3f4f6;color:#4b5563}.dsh-errata-grip:focus-visible{outline:2px solid #111827;outline-offset:2px}.dsh-errata-grip svg{width:8px;height:14px;fill:currentColor}.dsh-errata-switch.is-dragging .dsh-errata-grip{cursor:grabbing}.dsh-errata-drag-hole{position:fixed;left:0;right:0;z-index:0;pointer-events:none;-webkit-app-region:no-drag}'
       document.head.append(style)
       const host = document.createElement('div')
-      host.className = 'dsh-synapse-host'
-      host.innerHTML = '<div class="dsh-synapse-switch" role="group" aria-label="视图切换"><span class="dsh-synapse-grip" role="button" tabindex="0" aria-label="拖动位置" title="拖动位置（双击复位，方向键微调）"><svg aria-hidden="true" viewBox="0 0 8 14"><circle cx="2" cy="2" r="1.3"/><circle cx="6" cy="2" r="1.3"/><circle cx="2" cy="7" r="1.3"/><circle cx="6" cy="7" r="1.3"/><circle cx="2" cy="12" r="1.3"/><circle cx="6" cy="12" r="1.3"/></svg></span><button type="button" data-view="dialog" class="active" aria-pressed="true">对话</button><button type="button" data-view="map" aria-pressed="false">会话地图</button></div><section class="dsh-synapse-overlay" hidden><iframe title="会话地图" src="synapse/"></iframe></section>'
+      host.className = 'dsh-errata-host'
+      host.innerHTML = '<div class="dsh-errata-switch" role="group" aria-label="视图切换"><span class="dsh-errata-grip" role="button" tabindex="0" aria-label="拖动位置" title="拖动位置（双击复位，方向键微调）"><svg aria-hidden="true" viewBox="0 0 8 14"><circle cx="2" cy="2" r="1.3"/><circle cx="6" cy="2" r="1.3"/><circle cx="2" cy="7" r="1.3"/><circle cx="6" cy="7" r="1.3"/><circle cx="2" cy="12" r="1.3"/><circle cx="6" cy="12" r="1.3"/></svg></span><button type="button" data-view="dialog" class="active" aria-pressed="true">对话</button><button type="button" data-view="map" aria-pressed="false">会话地图</button></div><section class="dsh-errata-overlay" hidden><iframe title="会话地图" src="errata/"></iframe></section>'
       document.body.append(host)
-      const switchEl = host.querySelector('.dsh-synapse-switch')
+      const switchEl = host.querySelector('.dsh-errata-switch')
       // Two live instances (a bundle loaded twice, or a sibling that outlived a
       // redeploy) each mount a pill; no instance can see the other's apply. Let
       // them converge instead of racing: every pill carries its mount stamp and
@@ -127,7 +148,7 @@ window.__ModuleLoader__.load({
       // both sides agree on the same winner without a reload.
       switchEl.dataset.mountedAt = String(Date.now())
       const convergeSwitch = () => {
-        const pills = [...document.querySelectorAll('.dsh-synapse-switch')]
+        const pills = [...document.querySelectorAll('.dsh-errata-switch')]
         if (pills.length < 2) return
         let keep = pills[0]
         for (const pill of pills) {
@@ -141,9 +162,9 @@ window.__ModuleLoader__.load({
       const convergeSwitchLater = window.setTimeout(convergeSwitch, 500)
       const dialogButton = host.querySelector('[data-view="dialog"]')
       const mapButton = host.querySelector('[data-view="map"]')
-      const overlay = host.querySelector('.dsh-synapse-overlay')
+      const overlay = host.querySelector('.dsh-errata-overlay')
       const frame = host.querySelector('iframe')
-      const grip = host.querySelector('.dsh-synapse-grip')
+      const grip = host.querySelector('.dsh-errata-grip')
 
       // --- dragging the pill -------------------------------------------------
       // A stored position switches the pill from its CSS seat (centred, under the
@@ -289,7 +310,7 @@ window.__ModuleLoader__.load({
         if (header === null) { removeDragHole(); return }
         if (dragHole === null) {
           dragHole = document.createElement('div')
-          dragHole.className = 'dsh-synapse-drag-hole'
+          dragHole.className = 'dsh-errata-drag-hole'
           dragHole.setAttribute('aria-hidden', 'true')
         }
         if (dragHoleHeader !== header) {
@@ -329,7 +350,7 @@ window.__ModuleLoader__.load({
         const collapsed = readHostSidebarCollapsed()
         if (!force && collapsed === lastHostSidebarCollapsed) return
         lastHostSidebarCollapsed = collapsed
-        send('synapse:host-sidebar', { collapsed })
+        send('errata:host-sidebar', { collapsed })
       }
       const hostSidebarObserver = new MutationObserver(() => {
         if (overlay.hidden) return
@@ -356,7 +377,7 @@ window.__ModuleLoader__.load({
         return rect.bottom <= overlayTop() + 1
       }
       const syncHostChrome = () => {
-        send('synapse:host-chrome', { hostToggleVisible: computeHostToggleVisible() })
+        send('errata:host-chrome', { hostToggleVisible: computeHostToggleVisible() })
       }
       const fullscreenObserver = new MutationObserver(() => {
         if (overlay.hidden) return
@@ -382,9 +403,9 @@ window.__ModuleLoader__.load({
         overlay.hidden = true
         clearLiveSessions()
         setView('dialog')
-        send('synapse:map-closed')
+        send('errata:map-closed')
       }
-      const send = (type, payload) => { frame.contentWindow?.postMessage({ source: 'dsh-synapse', type, ...payload }, location.origin) }
+      const send = (type, payload) => { frame.contentWindow?.postMessage({ source: 'dsh-errata', type, ...payload }, location.origin) }
       const SYNC_BATCH_BYTES = 24 * 1024
       const SYNC_DELAY_MS = 300
       const SYNC_TIMEOUT_MS = 15_000
@@ -417,7 +438,7 @@ window.__ModuleLoader__.load({
         const text = liveSessions.get(id)?.chat?.getSnapshot()?.legacy.partial?.blocks
           .filter(block => block.kind === 'text').map(block => block.text).join('\n') ?? ''
         const running = ctx.sessions.list.getSnapshot().byId[id]?.running === true
-        send('synapse:live-reply', { sessionId: id, running, text })
+        send('errata:live-reply', { sessionId: id, running, text })
       }
 
       const detachLiveSession = record => {
@@ -554,7 +575,7 @@ window.__ModuleLoader__.load({
             syncController = controller
             const timeout = window.setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS)
             try {
-              const response = await fetch('synapse/api/sessions/sync', {
+              const response = await fetch('errata/api/sessions/sync', {
                 method: 'POST', headers: { 'content-type': 'application/json' },
                 body: batch.body, signal: controller.signal,
               })
@@ -592,8 +613,8 @@ window.__ModuleLoader__.load({
           syncInFlight = false
           if (!disposed) {
             if (failure !== null) {
-              console.warn('Synapse:', failure.message)
-              send('synapse:bridge-error', { message: failure.message })
+              console.warn('Errata:', failure.message)
+              send('errata:bridge-error', { message: failure.message })
             }
             if (retry) {
               scheduleSync(syncRetryDelay)
@@ -616,7 +637,7 @@ window.__ModuleLoader__.load({
       }
       const syncTheme = () => {
         const dark = document.body?.hasAttribute?.('data-ds-dark-theme') === true
-        send('synapse:theme', { dark })
+        send('errata:theme', { dark })
       }
       const syncCurrentSession = () => {
         syncSessions()
@@ -624,8 +645,8 @@ window.__ModuleLoader__.load({
         publishLiveSessions()
         if (!overlay.hidden) {
           syncTheme()
-          send('synapse:workspaces', { workspaces: workspaceSnapshot(ctx), archivedSessionIds: archivedSessionIds(ctx) })
-          send('synapse:current-session', { session: currentSession(ctx) })
+          send('errata:workspaces', { workspaces: workspaceSnapshot(ctx), archivedSessionIds: archivedSessionIds(ctx) })
+          send('errata:current-session', { session: currentSession(ctx) })
         }
       }
       let mapOpenFallback = 0
@@ -652,7 +673,7 @@ window.__ModuleLoader__.load({
         syncHostSidebar(true)
         syncHostChrome()
         window.requestAnimationFrame(() => {
-          send('synapse:map-opened')
+          send('errata:map-opened')
           syncCurrentSession()
         })
         mapOpenFallback = window.setTimeout(showMapOverlay, 300)
@@ -662,35 +683,35 @@ window.__ModuleLoader__.load({
         syncHostSidebar(true)
         syncHostChrome()
         ensureDragHole()
-        if (mapOpening) send('synapse:map-opened')
+        if (mapOpening) send('errata:map-opened')
       }
       const onMessage = event => {
-        if (event.origin !== location.origin || event.data?.source !== 'dsh-synapse') return
-        if (event.data.type === 'synapse:close') return close()
-        if (event.data.type === 'synapse:map-ready') {
+        if (event.origin !== location.origin || event.data?.source !== 'dsh-errata') return
+        if (event.data.type === 'errata:close') return close()
+        if (event.data.type === 'errata:map-ready') {
           showMapOverlay()
           syncHostSidebar(true)
           syncHostChrome()
           ensureDragHole()
           return
         }
-        if (event.data.type === 'synapse:toggle-host-sidebar') {
+        if (event.data.type === 'errata:toggle-host-sidebar') {
           try {
             if (typeof ctx.layout?.toggleSidebar === 'function') ctx.layout.toggleSidebar()
             else findHostSidebarToggle()?.click()
           } catch { /* host DOM/API fallback already attempted */ }
           return
         }
-        if (event.data.type === 'synapse:request-current') {
-          send(overlay.hidden ? 'synapse:map-closed' : 'synapse:map-visible')
+        if (event.data.type === 'errata:request-current') {
+          send(overlay.hidden ? 'errata:map-closed' : 'errata:map-visible')
           publishLiveSessions()
-          send('synapse:workspaces', { workspaces: workspaceSnapshot(ctx), archivedSessionIds: archivedSessionIds(ctx) })
-          return send('synapse:current-session', { session: currentSession(ctx) })
+          send('errata:workspaces', { workspaces: workspaceSnapshot(ctx), archivedSessionIds: archivedSessionIds(ctx) })
+          return send('errata:current-session', { session: currentSession(ctx) })
         }
-        if (event.data.type === 'synapse:open-session') {
+        if (event.data.type === 'errata:open-session') {
           // 0.1.7 moved navigation out of the Session Controller: selecting a
           // Session and showing its Conversation is one Workspace UI action.
-          try { ctx.uiWorkspace.openSession(event.data.sessionId); close() } catch { send('synapse:bridge-error', { message: NO_SESSION }) }
+          try { ctx.uiWorkspace.openSession(event.data.sessionId); close() } catch { send('errata:bridge-error', { message: NO_SESSION }) }
           // Best-effort anchor to the requested turn: chat nodes expose their
           // source event seq (anchorSeq) and render with data-chat-anchor-key,
           // so resolve seq -> node key -> scroll once the view materializes.
@@ -739,14 +760,14 @@ window.__ModuleLoader__.load({
           }
           return
         }
-        if (event.data.type === 'synapse:activate-session') {
+        if (event.data.type === 'errata:activate-session') {
           // Bidirectional current-session sync: switch DSH's current session
           // without closing the map; the sessions-list subscription re-sends
-          // synapse:current-session so the map follows the new highlight.
-          try { ctx.uiWorkspace.openSession(event.data.sessionId) } catch { send('synapse:bridge-error', { message: NO_SESSION }) }
+          // errata:current-session so the map follows the new highlight.
+          try { ctx.uiWorkspace.openSession(event.data.sessionId) } catch { send('errata:bridge-error', { message: NO_SESSION }) }
           return
         }
-        if (event.data.type === 'synapse:archive-session') {
+        if (event.data.type === 'errata:archive-session') {
           // One archive set only: archive through the Workspace action so DSH's
           // sidebar and this map agree, then acknowledge the request so the map
           // can hide the card instead of silently diverging (#21 / #19).
@@ -754,45 +775,45 @@ window.__ModuleLoader__.load({
           const requestId = event.data.requestId
           if (typeof sessionId !== 'string' || sessionId === '') return
           if (typeof ctx.workspaces.archiveSession !== 'function') {
-            return send('synapse:bridge-error', { requestId, message: '当前 DSH 版本不支持归档接口' })
+            return send('errata:bridge-error', { requestId, message: '当前 DSH 版本不支持归档接口' })
           }
           Promise.resolve()
             .then(() => ctx.workspaces.archiveSession(sessionId))
             .then(() => {
-              send('synapse:archived-session', { requestId, sessionId })
-              send('synapse:workspaces', { workspaces: workspaceSnapshot(ctx), archivedSessionIds: archivedSessionIds(ctx) })
+              send('errata:archived-session', { requestId, sessionId })
+              send('errata:workspaces', { workspaces: workspaceSnapshot(ctx), archivedSessionIds: archivedSessionIds(ctx) })
             })
             .catch(error => {
-              send('synapse:bridge-error', { requestId, message: `DSH 归档失败：${error instanceof Error ? error.message : String(error)}` })
+              send('errata:bridge-error', { requestId, message: `DSH 归档失败：${error instanceof Error ? error.message : String(error)}` })
             })
           return
         }
-        if (event.data.type === 'synapse:fork-session') {
+        if (event.data.type === 'errata:fork-session') {
           const atSeq = Number.isInteger(event.data.atSeq) ? event.data.atSeq : undefined
           ctx.sessions.fork({ sessionId: event.data.sessionId, atSeq, increaseTitle: true }).then(id => {
             const snapshot = ctx.sessions.list.getSnapshot()
-            send('synapse:forked-session', { requestId: event.data.requestId, session: { id, title: snapshot.byId[id]?.displayTitle ?? 'DSH 分支' } })
-          }).catch(() => { send('synapse:bridge-error', { message: 'DSH 分支创建失败，请确认源会话已经完成当前轮次' }) })
+            send('errata:forked-session', { requestId: event.data.requestId, session: { id, title: snapshot.byId[id]?.displayTitle ?? 'DSH 分支' } })
+          }).catch(() => { send('errata:bridge-error', { message: 'DSH 分支创建失败，请确认源会话已经完成当前轮次' }) })
           return
         }
-        if (event.data.type === 'synapse:send-message') {
+        if (event.data.type === 'errata:send-message') {
           const text = typeof event.data.text === 'string' ? event.data.text.trim() : ''
-          if (text === '') return send('synapse:bridge-error', { requestId: event.data.requestId, message: '消息不能为空' })
+          if (text === '') return send('errata:bridge-error', { requestId: event.data.requestId, message: '消息不能为空' })
           prompt(event.data.sessionId, text).then(() => {
-            send('synapse:message-sent', { requestId: event.data.requestId, sessionId: event.data.sessionId })
+            send('errata:message-sent', { requestId: event.data.requestId, sessionId: event.data.sessionId })
           }).catch(error => {
-            send('synapse:bridge-error', { requestId: event.data.requestId, message: error instanceof Error ? error.message : 'DSH 消息发送失败' })
+            send('errata:bridge-error', { requestId: event.data.requestId, message: error instanceof Error ? error.message : 'DSH 消息发送失败' })
           })
           return
         }
-        if (event.data.type === 'synapse:create-session') {
+        if (event.data.type === 'errata:create-session') {
           const workspaceId = typeof event.data.workspaceId === 'string' && event.data.workspaceId !== '' && event.data.workspaceId !== 'dsh-ungrouped' ? event.data.workspaceId : undefined
           const cwd = typeof event.data.cwd === 'string' && event.data.cwd !== '' ? event.data.cwd : undefined
           const create = workspaceId === undefined ? ctx.sessions.create(cwd === undefined ? {} : { cwd }) : ctx.sessions.create({ workspaceId })
           create.then(id => {
             const snapshot = ctx.sessions.list.getSnapshot()
-            send('synapse:created-session', { requestId: event.data.requestId, session: { id, title: snapshot.byId[id]?.displayTitle ?? '新会话', cwd: snapshot.byId[id]?.cwd ?? cwd ?? null } })
-          }).catch(() => { send('synapse:bridge-error', { requestId: event.data.requestId, message: 'DSH 会话创建失败，请先在 DSH 选择工作目录' }) })
+            send('errata:created-session', { requestId: event.data.requestId, session: { id, title: snapshot.byId[id]?.displayTitle ?? '新会话', cwd: snapshot.byId[id]?.cwd ?? cwd ?? null } })
+          }).catch(() => { send('errata:bridge-error', { requestId: event.data.requestId, message: 'DSH 会话创建失败，请先在 DSH 选择工作目录' }) })
         }
       }
       const onKeyDown = event => {
@@ -800,11 +821,11 @@ window.__ModuleLoader__.load({
         // Forward it to the iframe's ordered dismiss path; leave via the pill.
         if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229 && !overlay.hidden) {
           event.preventDefault()
-          send('synapse:escape')
+          send('errata:escape')
         }
       }
       // Follow DSH's live theme switch: body[data-ds-dark-theme] is the web
-      // client's dark-mode signal, mirrored into the map iframe via synapse:theme.
+      // client's dark-mode signal, mirrored into the map iframe via errata:theme.
       const themeObserver = typeof MutationObserver === 'undefined'
         ? null
         : new MutationObserver(() => syncTheme())
@@ -842,7 +863,7 @@ window.__ModuleLoader__.load({
         window.removeEventListener('resize', onWindowResize)
         host.remove()
         style.remove()
-      }, 'synapse: web workspace switch')
+      }, 'errata: web workspace switch')
     }
     return module.exports
   },

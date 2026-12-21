@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 112 112" role="img" aria-label="知错 · Errata">
+  <rect x="3" y="3" width="106" height="106" rx="26" fill="#FFFFFF" stroke="#111113" stroke-opacity="0.14" stroke-width="2"/>
+  <rect x="24" y="30" width="64" height="9" rx="4.5" fill="#111113"/>
+  <rect x="24" y="47" width="42" height="9" rx="4.5" fill="#111113" opacity="0.32"/>
+  <path d="M24 70 q4.5 -5 9 0 t9 0 t9 0 t9 0 t9 0" fill="none" stroke="#FF4D1F" stroke-width="4.6" stroke-linecap="round"/>
+  <path d="M72 86 l10 10 l18 -22" fill="none" stroke="#FF4D1F" stroke-width="6.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -5,7 +5,7 @@ import test from 'node:test'
 
 const source = await readFile(new URL('../browser-cache.js', import.meta.url), 'utf8')
 const context = vm.createContext({ AbortController })
-vm.runInContext(`${source}\nglobalThis.cacheAPI = SynapseCache`, context)
+vm.runInContext(`${source}\nglobalThis.cacheAPI = ErrataCache`, context)
 const { ByteLru, BodyCache, BodyLoader, LIMITS, textBytes } = context.cacheAPI
 const item = (seq, threadId = 'a', revision = 'v1') => ({ threadId, seq, revision })
 const body = text => ({ text, process: [], truncated: false })

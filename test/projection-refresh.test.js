@@ -17,7 +17,7 @@ function harness() {
   let renders = 0
   let cameraResets = 0
   const requests = []
-  const summaries = [{ id: 'synapse-uuid-a', updatedAt: '1' }, { id: 'synapse-uuid-b', updatedAt: '1' }]
+  const summaries = [{ id: 'errata-uuid-a', updatedAt: '1' }, { id: 'errata-uuid-b', updatedAt: '1' }]
   const groups = [
     { id: 'dsh-uuid-a', title: '我的项目组', path: 'C:\\project', sessionIds: ['s-a', 's-b', 'missing'] },
     { id: 'dsh-uuid-b', title: '另一个组', path: 'C:\\other', sessionIds: ['s-c'] },
@@ -28,8 +28,8 @@ function harness() {
     { id: 't-c', dshSessionId: 's-c', parentId: null, messages: [] },
   ]
   let responder = async (path, options) => {
-    if (path === '/synapse/api/workspaces') return { workspaces: summaries }
-    if (path === '/synapse/api/threads/query') {
+    if (path === '/errata/api/workspaces') return { workspaces: summaries }
+    if (path === '/errata/api/threads/query') {
       const { sessionIds } = JSON.parse(options.body)
       return { threads: threads.filter(thread => sessionIds.includes(thread.dshSessionId)) }
     }
@@ -38,7 +38,7 @@ function harness() {
   const context = vm.createContext({
     TextEncoder, URL,
     Date: class extends Date { static now() { return now } },
-    document: { hidden: false, activeElement: null, baseURI: 'http://local/synapse/' },
+    document: { hidden: false, activeElement: null, baseURI: 'http://local/errata/' },
     window: { requestAnimationFrame() {} },
     state: {
       summaries: [], workspace: null, activeId: null, currentDsh: null, focusedThreadId: null,
@@ -94,7 +94,7 @@ test('loads and refreshes a DSH group by session IDs with no workspace fan-out',
   h.setThreads([{ id: 't-a', dshSessionId: 's-a', messages: [{ text: '新消息' }] }])
   const resets = h.cameraResets
   await h.context.refreshProjection()
-  assert.deepEqual(h.requests.map(request => request.path), ['/synapse/api/workspaces', '/synapse/api/threads/query'])
+  assert.deepEqual(h.requests.map(request => request.path), ['/errata/api/workspaces', '/errata/api/threads/query'])
   assert.equal(state.workspace.id, 'dsh:dsh-uuid-a')
   assert.equal(state.workspace.title, '我的项目组')
   assert.equal(state.workspace.threads[0].messages[0].text, '新消息')
@@ -102,7 +102,7 @@ test('loads and refreshes a DSH group by session IDs with no workspace fan-out',
   h.requests.length = 0
   const renders = h.renders
   await h.context.refreshProjection()
-  assert.deepEqual(h.requests.map(request => request.path), ['/synapse/api/workspaces'])
+  assert.deepEqual(h.requests.map(request => request.path), ['/errata/api/workspaces'])
   assert.equal(h.renders, renders)
 })
 

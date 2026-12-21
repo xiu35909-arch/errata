@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { constants as fsConstants } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { constants as fsConstants, copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import packageMetadata from './package.json' with { type: 'json' }
 import { BODY_LIMITS, LogLimitError, SessionLogReader, bodiesFromEvents, bodyPage, bodySelection, previewBody } from './session-bodies.js'
 import { reviewApi } from './review-api.js'
@@ -10,7 +10,7 @@ import { installReasoningChinese } from './reasoning-zh.js'
 import { installReviewMemory } from './review-memory.js'
 export { SessionLogReader, bodiesFromEvents, decodeSessionLog } from './session-bodies.js'
 
-export const name = 'synapse'
+export const name = 'errata'
 export const inject = ['webServer', 'sessions']
 
 // Capture the identity when this backend is loaded. Reading package.json on
@@ -18,7 +18,7 @@ export const inject = ['webServer', 'sessions']
 const PLUGIN_INFO = Object.freeze({
   name: packageMetadata.name,
   version: packageMetadata.version,
-  build: packageMetadata.synapseBuild ?? 'release',
+  build: packageMetadata.errataBuild ?? 'release',
 })
 const MAX_BODY_BYTES = 32 * 1024
 const MAX_BULK_BODY_BYTES = 4 * 1024 * 1024
@@ -33,7 +33,7 @@ const MAX_NOTE_LENGTH = 4_000
 // Projected messages keep only a short preview: the body already lives in the
 // DSH session log, and a canvas full of copies is what made one workspace file
 // grow to megabytes (issue #42). Bodies are streamed back on demand by
-// `/synapse/api/threads/:id/full`.
+// `/errata/api/threads/:id/full`.
 const EXCERPT_CHARS = 280
 const PROJECTION_TRUNCATED_SUFFIX = '\n——…（详情查看全文）'
 const TOPIC_COLORS = ['#0f766e', '#2563eb', '#be123c', '#7c3aed', '#b45309']
@@ -49,10 +49,10 @@ const LOCK_STALE_MS = 60_000
 const SAVE_DEBOUNCE_MS = 800
 const SAVE_RETRY_MS = 2_000
 
-/** JSON persistence for the Synapse workspace graph. */
+/** JSON persistence for the Errata workspace graph. */
 export class WorkspaceStore {
   constructor(dataFile) {
-    if (typeof dataFile !== 'string' || dataFile.length === 0) throw new Error('synapse: config.dataFile must be a non-empty path')
+    if (typeof dataFile !== 'string' || dataFile.length === 0) throw new Error('errata: config.dataFile must be a non-empty path')
     this.dataFile = dataFile
     this.state = undefined
     this.serial = Promise.resolve()
@@ -77,7 +77,7 @@ export class WorkspaceStore {
     return structuredClone(workspace)
   }
 
-  /** DSH groups by session membership, independently of Synapse's cwd groups. */
+  /** DSH groups by session membership, independently of Errata's cwd groups. */
   async threadsForSessions(sessionIds) {
     if (!Array.isArray(sessionIds) || sessionIds.some(id => typeof id !== 'string' || id.trim() === '')) throw new InputError('sessionIds 必须是非空字符串数组')
     await this.ready
@@ -172,7 +172,7 @@ export class WorkspaceStore {
     })
   }
 
-  /** Keep only the canvas graph in Synapse; DSH remains the source of session truth. */
+  /** Keep only the canvas graph in Errata; DSH remains the source of session truth. */
   async syncSessions(sessions, removedSessionIds = []) {
     return this.mutate(() => {
       if (!Array.isArray(sessions)) throw new InputError('sessions 必须是数组')
@@ -428,7 +428,7 @@ export class WorkspaceStore {
         // store stays unloaded, `ready` rejects, every mutation refuses to run,
         // and the HTTP layer reports this exact message so the user learns which
         // file to repair.
-        throw new Error(`synapse: cannot read ${this.dataFile}: ${error.message}`)
+        throw new Error(`errata: cannot read ${this.dataFile}: ${error.message}`)
       }
       this.state = { version: 5, hiddenSessionIds: [], workspaces: [] }
       await this.save()
@@ -491,14 +491,14 @@ export class WorkspaceStore {
       this.lastKnownMtime = before
       if (!this.externalModWarned) {
         this.externalModWarned = true
-        process.stderr.write('synapse: workspaces.json 已被另一个 dsh web 实例修改，本实例的写入可能覆盖其更改——请只运行一个实例\n')
+        process.stderr.write('errata: workspaces.json 已被另一个 dsh web 实例修改，本实例的写入可能覆盖其更改——请只运行一个实例\n')
       }
     }
     if (!(await this.acquireLock())) {
       this.dirty = true
       this.scheduleRetry()
-      const error = new Error('synapse: 另一个 dsh web 实例正在写入 workspaces.json，本次修改暂未保存')
-      error.code = 'SYNAPSE_STORE_LOCKED'
+      const error = new Error('errata: 另一个 dsh web 实例正在写入 workspaces.json，本次修改暂未保存')
+      error.code = 'ERRATA_STORE_LOCKED'
       throw error
     }
     try {
@@ -532,7 +532,7 @@ export class WorkspaceStore {
     }
     if (!this.lockWarned) {
       this.lockWarned = true
-      process.stderr.write('synapse: 另一个 dsh web 实例正在写入 workspaces.json——本次保存已推迟，请只运行一个实例\n')
+      process.stderr.write('errata: 另一个 dsh web 实例正在写入 workspaces.json——本次保存已推迟，请只运行一个实例\n')
     }
     return false
   }
@@ -837,7 +837,7 @@ function normalizeState(value) {
     }
     migrated = true
   } else {
-    throw new Error('expected Synapse data version 1, 2, 3, 4, or 5')
+    throw new Error('expected Errata data version 1, 2, 3, 4, or 5')
   }
   if (state.version < 4) {
     if (foldLegacyToolCards(state.workspaces)) migrated = true
@@ -1146,12 +1146,48 @@ function sendFile(res, contentType, body) {
   res.end(body)
 }
 
-function page() {
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><base href="./"><title>知错 · TraceFix for DSH</title><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="review.css"></head><body><div id="app"></div><script src="browser-cache.js"></script><script src="review-ui.js"></script><script src="app.js"></script></body></html>`
+// Before the rename, this plugin stored its data in $DSH_HOME/synapse/ under
+// the identifier `dsh-synapse`. On the first start after upgrading, move that
+// directory next to the configured data file so existing canvases and review
+// collections carry over without manual steps. It only runs when the new file
+// does not exist yet and the legacy file does; nothing is deleted otherwise.
+export function migrateLegacyDataDir(dataFile) {
+  if (typeof dataFile !== 'string' || dataFile.length === 0) return false
+  const targetDir = dirname(dataFile)
+  const legacyDir = join(dirname(targetDir), 'synapse')
+  if (targetDir === legacyDir) return false
+  if (existsSync(dataFile)) return false
+  const fileName = basename(dataFile)
+  if (!existsSync(join(legacyDir, fileName))) return false
+  try {
+    mkdirSync(dirname(targetDir), { recursive: true })
+    renameSync(legacyDir, targetDir)
+    return true
+  } catch {
+    // A target directory that already exists cannot be replaced by rename;
+    // fall back to copying the two known files into it.
+    try {
+      mkdirSync(targetDir, { recursive: true })
+      let migrated = false
+      for (const name of [fileName, `${fileName}.reviews.json`]) {
+        const from = join(legacyDir, name)
+        const to = join(targetDir, name)
+        if (existsSync(from) && !existsSync(to)) { copyFileSync(from, to); migrated = true }
+      }
+      return migrated
+    } catch {
+      return false
+    }
+  }
 }
 
-/** Mount Synapse routes on the existing DSH Web Server. */
+function page() {
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><base href="./"><title>知错 · Errata for DSH</title><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="review.css"></head><body><div id="app"></div><script src="browser-cache.js"></script><script src="review-ui.js"></script><script src="app.js"></script></body></html>`
+}
+
+/** Mount Errata routes on the existing DSH Web Server. */
 export function apply(ctx, config) {
+  migrateLegacyDataDir(config?.dataFile)
   const store = new WorkspaceStore(config?.dataFile)
   // A profile can point the plugin at a different home; by default the session
   // logs sit beside the workspace file ($DSH_HOME/sessions).
@@ -1234,7 +1270,7 @@ export function apply(ctx, config) {
     }
     return { ...bodyPage(selected, payloads, cursor, candidates.length), ...(unavailable ? { unavailable: true } : {}), ...(warning ? { warning } : {}) }
   }
-  // The DSH /api browser-trust fence does not cover /synapse routes, so this
+  // The DSH /api browser-trust fence does not cover /errata routes, so this
   // handler checks the Host header itself: localhost is allowed by default and
   // additional authorities opt in through config.trustedHosts (mirrors the
   // fence's DNS-rebinding defense).
@@ -1248,25 +1284,25 @@ export function apply(ctx, config) {
       const hostname = (typeof req.headers.host === 'string' ? req.headers.host : '').replace(/:\d+$/, '').toLowerCase()
       if (!trustedHosts.has(hostname)) return sendJson(res, 403, { error: '不被信任的 Host' })
       const path = new URL(req.url ?? '/', 'http://dsh.local').pathname
-      if (path === '/synapse/api/reviews' || path.startsWith('/synapse/api/reviews/')) return await handleReviews(req, res)
-      if (path === '/synapse/api/info' && req.method === 'GET') return sendJson(res, 200, PLUGIN_INFO)
-      if (path === '/synapse/api/reset' && req.method === 'POST') return sendJson(res, 200, await store.clearLegacy(ctx.sessions.list()))
-      if (path === '/synapse/api/workspaces') {
+      if (path === '/errata/api/reviews' || path.startsWith('/errata/api/reviews/')) return await handleReviews(req, res)
+      if (path === '/errata/api/info' && req.method === 'GET') return sendJson(res, 200, PLUGIN_INFO)
+      if (path === '/errata/api/reset' && req.method === 'POST') return sendJson(res, 200, await store.clearLegacy(ctx.sessions.list()))
+      if (path === '/errata/api/workspaces') {
         if (req.method === 'GET') return sendJson(res, 200, { workspaces: await store.list() })
         if (req.method === 'POST') return sendJson(res, 201, { workspace: await store.create((await readJson(req)).title) })
       }
-      if (path === '/synapse/api/threads/query' && req.method === 'POST') return sendJson(res, 200, { threads: await store.threadsForSessions((await readJson(req, MAX_BULK_BODY_BYTES))?.sessionIds) })
-      const workspace = /^\/synapse\/api\/workspaces\/([0-9a-f-]+)$/i.exec(path)
+      if (path === '/errata/api/threads/query' && req.method === 'POST') return sendJson(res, 200, { threads: await store.threadsForSessions((await readJson(req, MAX_BULK_BODY_BYTES))?.sessionIds) })
+      const workspace = /^\/errata\/api\/workspaces\/([0-9a-f-]+)$/i.exec(path)
       if (workspace !== null) {
         if (req.method === 'GET') return sendJson(res, 200, { workspace: await store.get(workspace[1]) })
         if (req.method === 'POST') return sendJson(res, 201, { thread: await store.createThread(workspace[1], await readJson(req)) })
       }
-      const branch = /^\/synapse\/api\/threads\/([0-9a-f-]+)\/branch$/i.exec(path)
+      const branch = /^\/errata\/api\/threads\/([0-9a-f-]+)\/branch$/i.exec(path)
       if (branch !== null && req.method === 'POST') return sendJson(res, 201, { thread: await store.branch(branch[1], await readJson(req)) })
-      if (path === '/synapse/api/sessions/sync' && req.method === 'POST') { const body = await readJson(req, MAX_BULK_BODY_BYTES); return sendJson(res, 200, { workspaces: await store.syncSessions(body?.sessions, body?.removedSessionIds) }) }
-      const messages = /^\/synapse\/api\/threads\/([0-9a-f-]+)\/messages$/i.exec(path)
+      if (path === '/errata/api/sessions/sync' && req.method === 'POST') { const body = await readJson(req, MAX_BULK_BODY_BYTES); return sendJson(res, 200, { workspaces: await store.syncSessions(body?.sessions, body?.removedSessionIds) }) }
+      const messages = /^\/errata\/api\/threads\/([0-9a-f-]+)\/messages$/i.exec(path)
       if (messages !== null && req.method === 'POST') return sendJson(res, 201, { thread: await store.addMessage(messages[1], (await readJson(req)).text) })
-      const full = /^\/synapse\/api\/threads\/([0-9a-f-]+)\/full$/i.exec(path)
+      const full = /^\/errata\/api\/threads\/([0-9a-f-]+)\/full$/i.exec(path)
       if (full !== null && req.method === 'GET') {
         const params = new URL(req.url ?? '/', 'http://dsh.local').searchParams
         const integer = (name, fallback, maximum) => {
@@ -1288,7 +1324,7 @@ export function apply(ctx, config) {
         if (limit === 0) throw new InputError('limit 必须大于 0')
         return sendJson(res, 200, await threadBodies(full[1], { seqs, cursor, limit }))
       }
-      const thread = /^\/synapse\/api\/threads\/([0-9a-f-]+)$/i.exec(path)
+      const thread = /^\/errata\/api\/threads\/([0-9a-f-]+)$/i.exec(path)
       if (thread !== null && req.method === 'PATCH') return sendJson(res, 200, { thread: await store.updateThread(thread[1], await readJson(req)) })
       if (thread !== null && req.method === 'DELETE') return sendJson(res, 200, await store.removeThread(thread[1]))
       return sendJson(res, 404, { error: '接口不存在' })
@@ -1305,17 +1341,17 @@ export function apply(ctx, config) {
       // A store that cannot read its file carries the only actionable detail —
       // the path. Passing it through beats a generic banner the user cannot act
       // on, and it is the one failure the canvas must never paper over.
-      const unreadable = error instanceof Error && error.message.startsWith('synapse: cannot read')
-      return sendJson(res, 500, { error: unreadable ? error.message : 'Synapse 数据暂时不可用' })
+      const unreadable = error instanceof Error && error.message.startsWith('errata: cannot read')
+      return sendJson(res, 500, { error: unreadable ? error.message : 'Errata 数据暂时不可用' })
     }
   }
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/synapse', handler: (_req, res) => { res.writeHead(302, { location: './synapse/' }); res.end() } }), 'synapse: redirect')
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/synapse/', handler: (_req, res) => { sendFile(res, 'text/html; charset=utf-8', page()) } }), 'synapse: page')
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/synapse/app.js', handler: async (_req, res) => { sendFile(res, 'text/javascript; charset=utf-8', await readFile(new URL('./app.js', import.meta.url), 'utf8')) } }), 'synapse: app')
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/synapse/browser-cache.js', handler: async (_req, res) => { sendFile(res, 'text/javascript; charset=utf-8', await readFile(new URL('./browser-cache.js', import.meta.url), 'utf8')) } }), 'synapse: browser cache')
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/synapse/review-ui.js', handler: async (_req, res) => { sendFile(res, 'text/javascript; charset=utf-8', await readFile(new URL('./review-ui.js', import.meta.url), 'utf8')) } }), 'synapse: review UI')
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/synapse/review.css', handler: async (_req, res) => { sendFile(res, 'text/css; charset=utf-8', await readFile(new URL('./review.css', import.meta.url), 'utf8')) } }), 'synapse: review styles')
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/synapse/styles.css', handler: async (_req, res) => { sendFile(res, 'text/css; charset=utf-8', await readFile(new URL('./styles.css', import.meta.url), 'utf8')) } }), 'synapse: styles')
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/synapse/deepseek-mark.svg', handler: async (_req, res) => { sendFile(res, 'image/svg+xml', await readFile(new URL('./deepseek-mark.svg', import.meta.url), 'utf8')) } }), 'synapse: DeepSeek mark')
-  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: '/synapse/api', handler: api }), 'synapse: api')
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/errata', handler: (_req, res) => { res.writeHead(302, { location: './errata/' }); res.end() } }), 'errata: redirect')
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/errata/', handler: (_req, res) => { sendFile(res, 'text/html; charset=utf-8', page()) } }), 'errata: page')
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/errata/app.js', handler: async (_req, res) => { sendFile(res, 'text/javascript; charset=utf-8', await readFile(new URL('./app.js', import.meta.url), 'utf8')) } }), 'errata: app')
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/errata/browser-cache.js', handler: async (_req, res) => { sendFile(res, 'text/javascript; charset=utf-8', await readFile(new URL('./browser-cache.js', import.meta.url), 'utf8')) } }), 'errata: browser cache')
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/errata/review-ui.js', handler: async (_req, res) => { sendFile(res, 'text/javascript; charset=utf-8', await readFile(new URL('./review-ui.js', import.meta.url), 'utf8')) } }), 'errata: review UI')
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/errata/review.css', handler: async (_req, res) => { sendFile(res, 'text/css; charset=utf-8', await readFile(new URL('./review.css', import.meta.url), 'utf8')) } }), 'errata: review styles')
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/errata/styles.css', handler: async (_req, res) => { sendFile(res, 'text/css; charset=utf-8', await readFile(new URL('./styles.css', import.meta.url), 'utf8')) } }), 'errata: styles')
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/errata/deepseek-mark.svg', handler: async (_req, res) => { sendFile(res, 'image/svg+xml', await readFile(new URL('./deepseek-mark.svg', import.meta.url), 'utf8')) } }), 'errata: DeepSeek mark')
+  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: '/errata/api', handler: api }), 'errata: api')
 }

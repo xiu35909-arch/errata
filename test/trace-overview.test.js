@@ -60,14 +60,14 @@ test('internal interactions are excluded from external calls and execution notes
   assert.match(html, /另有 1 次内部交互或编排步骤，不计入外部工具/)
   assert.match(html, /推理文本请查看下方/)
   assert.doesNotMatch(html, /外部连接调用 1 次/)
-  assert.match(context.SynapseReviews.toolButton('t', 1, 'ask', 'ask_user_question'), /审查此步骤/)
+  assert.match(context.ErrataReviews.toolButton('t', 1, 'ask', 'ask_user_question'), /审查此步骤/)
 })
 
 test('actual external, local, internal and unknown tools remain separate without guessing network access', () => {
   const names = ['web_search', 'mcp__crm__lookup', 'mcp__service__ask_user_question', 'read', 'bash', 'ask_user_question', 'todo_write', 'present', 'custom_api']
   const expected = ['external', 'external', 'external', 'local', 'local', 'internal', 'internal', 'internal', 'unknown']
-  assert.deepEqual(names.map(name => context.SynapseReviews.toolKind(name).group), expected)
-  assert.equal(context.SynapseReviews.toolKind(undefined).group, 'unknown')
+  assert.deepEqual(names.map(name => context.ErrataReviews.toolKind(name).group), expected)
+  assert.equal(context.ErrataReviews.toolKind(undefined).group, 'unknown')
   const html = context.inspectorTrace([], { question: '检查', answer: null }, names.map(name => ({ name })))
   assert.match(html, /外部连接调用 3 次：web_search、mcp__crm__lookup、mcp__service__ask_user_question/)
   assert.match(html, /本地文件与代码执行 2 次：read、bash/)

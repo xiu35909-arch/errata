@@ -306,8 +306,8 @@ async function loadBridge(options = {}) {
   documentStub.body.hasAttribute = () => false
   // A pill a previous plugin instance left on the page.
   const stalePill = element('div')
-  stalePill.className = 'dsh-synapse-switch'
-  stalePill.classList.add('dsh-synapse-switch')
+  stalePill.className = 'dsh-errata-switch'
+  stalePill.classList.add('dsh-errata-switch')
   if (options.stalePill === true) documentStub.body.append(stalePill)
 
   let clock = 0
@@ -395,12 +395,12 @@ async function loadBridge(options = {}) {
     retire: id => { bindings.delete(id) },
     // Flip the Host-reported running bit the list row carries.
     setRunning: (id, running) => { rows.set(id, { ...rows.get(id), running }) },
-    message: data => windowListeners.get('message')?.({ origin: ORIGIN, data: { source: 'dsh-synapse', ...data } }),
+    message: data => windowListeners.get('message')?.({ origin: ORIGIN, data: { source: 'dsh-errata', ...data } }),
     keydown: event => windowListeners.get('keydown')?.(event),
     shell: () => shell,
-    switchElement: () => shell.querySelector('.dsh-synapse-switch'),
+    switchElement: () => shell.querySelector('.dsh-errata-switch'),
     stalePill: () => stalePill,
-    overlay: () => shell.querySelector('.dsh-synapse-overlay'),
+    overlay: () => shell.querySelector('.dsh-errata-overlay'),
     anchorScrolled: () => anchorScrolled,
     chatChanged: () => { for (const listener of [...chatListeners]) listener() },
     listChanged: () => { for (const listener of [...listListeners]) listener() },
@@ -418,13 +418,13 @@ test('declares the v0.1.7 Client services it calls', async () => {
 test('mounts one switch and one hidden map overlay into the page', async () => {
   const bridge = await loadBridge()
 
-  assert.equal(bridge.shell().className, 'dsh-synapse-host')
-  assert.equal(descendants(bridge.shell()).filter(node => matches(node, '.dsh-synapse-switch')).length, 1)
+  assert.equal(bridge.shell().className, 'dsh-errata-host')
+  assert.equal(descendants(bridge.shell()).filter(node => matches(node, '.dsh-errata-switch')).length, 1)
   assert.equal(descendants(bridge.shell()).filter(node => matches(node, 'iframe')).length, 1)
   assert.equal(bridge.overlay().hidden, true)
   // The iframe asks for visibility once its message listener is ready.
-  bridge.message({ type: 'synapse:request-current' })
-  assert.equal(bridge.postedOf('synapse:map-closed').length, 1)
+  bridge.message({ type: 'errata:request-current' })
+  assert.equal(bridge.postedOf('errata:map-closed').length, 1)
 })
 
 test('derives the current session from the Main view reference count', async () => {
@@ -435,17 +435,17 @@ test('derives the current session from the Main view reference count', async () 
     ],
   })
 
-  bridge.message({ type: 'synapse:request-current' })
+  bridge.message({ type: 'errata:request-current' })
 
-  assert.deepEqual(bridge.postedOf('synapse:current-session')[0].session, { id: 'session-current', title: '当前', cwd: '/work' })
+  assert.deepEqual(bridge.postedOf('errata:current-session')[0].session, { id: 'session-current', title: '当前', cwd: '/work' })
 })
 
 test('reports no current session while nothing retains the Main view', async () => {
   const bridge = await loadBridge({ sessions: [sessionRow('session-idle')] })
 
-  bridge.message({ type: 'synapse:request-current' })
+  bridge.message({ type: 'errata:request-current' })
 
-  assert.equal(bridge.postedOf('synapse:current-session')[0].session, null)
+  assert.equal(bridge.postedOf('errata:current-session')[0].session, null)
 })
 
 test('syncs every catalogued session to the canvas endpoint', async () => {
@@ -456,10 +456,10 @@ test('syncs every catalogued session to the canvas endpoint', async () => {
     ],
   })
 
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
   await bridge.advance(300)
 
-  assert.equal(new URL(bridge.calls.fetches[0].url, `${ORIGIN}/`).href, `${ORIGIN}/synapse/api/sessions/sync`)
+  assert.equal(new URL(bridge.calls.fetches[0].url, `${ORIGIN}/`).href, `${ORIGIN}/errata/api/sessions/sync`)
   assert.deepEqual(bridge.calls.fetches[0].body.sessions, [
     { id: 'session-a', title: 'A', cwd: '/a', parentId: null, blank: false },
     { id: 'session-b', title: 'B', cwd: '/a', parentId: 'session-a', blank: true },
@@ -468,9 +468,9 @@ test('syncs every catalogued session to the canvas endpoint', async () => {
 
 test('activates a session through the Workspace UI without closing the map', async () => {
   const bridge = await loadBridge({ sessions: [sessionRow('session-target', { retainedBy: { mainView: 1 } })] })
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
 
-  bridge.message({ type: 'synapse:activate-session', sessionId: 'session-target' })
+  bridge.message({ type: 'errata:activate-session', sessionId: 'session-target' })
 
   assert.deepEqual(bridge.calls.opened, ['session-target'])
   assert.equal(bridge.overlay().hidden, false)
@@ -482,21 +482,21 @@ test('host Escape delegates to the map and preserves the visible overlay', async
   const event = { key: 'Escape', preventDefault() { prevented++ } }
   bridge.keydown(event)
   assert.equal(prevented, 0)
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
   bridge.keydown(event)
   assert.equal(prevented, 1)
-  assert.equal(bridge.postedOf('synapse:escape').length, 1)
+  assert.equal(bridge.postedOf('errata:escape').length, 1)
   assert.equal(bridge.overlay().hidden, false)
   bridge.keydown({ ...event, isComposing: true })
   bridge.keydown({ ...event, defaultPrevented: true })
-  assert.equal(bridge.postedOf('synapse:escape').length, 1)
+  assert.equal(bridge.postedOf('errata:escape').length, 1)
 })
 
 test('opens a session and closes the map without a controller-level open call', async () => {
   const bridge = await loadBridge({ sessions: [sessionRow('session-target', { retainedBy: { mainView: 1 } })] })
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
 
-  bridge.message({ type: 'synapse:open-session', sessionId: 'session-target' })
+  bridge.message({ type: 'errata:open-session', sessionId: 'session-target' })
 
   assert.deepEqual(bridge.calls.opened, ['session-target'])
   assert.equal(bridge.overlay().hidden, true)
@@ -513,9 +513,9 @@ test('pages history and scrolls when the requested turn is outside the loaded wi
       if (!chatNodes.some(node => node.anchorSeq === 9)) chatNodes.push({ anchorSeq: 9, key: 'node-9' })
     },
   })
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
 
-  bridge.message({ type: 'synapse:open-session', sessionId: 'session-target', seq: 9 })
+  bridge.message({ type: 'errata:open-session', sessionId: 'session-target', seq: 9 })
   await bridge.advance(800)
 
   assert.equal(bridge.anchorScrolled(), true)
@@ -523,9 +523,9 @@ test('pages history and scrolls when the requested turn is outside the loaded wi
 
 test('does not throw when the opened session has no chat target yet', async () => {
   const bridge = await loadBridge({ sessions: [sessionRow('session-target')], retained: [] })
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
 
-  assert.doesNotThrow(() => bridge.message({ type: 'synapse:open-session', sessionId: 'session-target', seq: 7 }))
+  assert.doesNotThrow(() => bridge.message({ type: 'errata:open-session', sessionId: 'session-target', seq: 7 }))
 })
 
 test('scrolls the opened conversation to the requested turn anchor', async () => {
@@ -535,9 +535,9 @@ test('scrolls the opened conversation to the requested turn anchor', async () =>
     chatNodes: [{ anchorSeq: 7, key: 'node-7' }],
     anchorKey: 'node-7',
   })
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
 
-  bridge.message({ type: 'synapse:open-session', sessionId: 'session-target', seq: 7 })
+  bridge.message({ type: 'errata:open-session', sessionId: 'session-target', seq: 7 })
   await bridge.advance(300)
 
   assert.equal(bridge.anchorScrolled(), true)
@@ -546,22 +546,22 @@ test('scrolls the opened conversation to the requested turn anchor', async () =>
 test('sends a prompt through an owned Session reference and releases it', async () => {
   const bridge = await loadBridge({ sessions: [sessionRow('session-live')] })
 
-  bridge.message({ type: 'synapse:send-message', requestId: 'r1', sessionId: 'session-live', text: '  继续分析  ' })
+  bridge.message({ type: 'errata:send-message', requestId: 'r1', sessionId: 'session-live', text: '  继续分析  ' })
   await new Promise(resolve => setTimeout(resolve, 0))
 
-  assert.deepEqual(bridge.calls.retain, [{ id: 'session-live', source: 'synapse' }])
+  assert.deepEqual(bridge.calls.retain, [{ id: 'session-live', source: 'errata' }])
   assert.deepEqual(bridge.calls.prompts, [{ id: 'session-live', content: [{ type: 'text', text: '继续分析' }], mode: 'queue' }])
   assert.deepEqual(bridge.calls.released, ['session-live'])
-  assert.deepEqual(bridge.postedOf('synapse:message-sent')[0], { source: 'dsh-synapse', type: 'synapse:message-sent', requestId: 'r1', sessionId: 'session-live' })
+  assert.deepEqual(bridge.postedOf('errata:message-sent')[0], { source: 'dsh-errata', type: 'errata:message-sent', requestId: 'r1', sessionId: 'session-live' })
 })
 
 test('rejects an empty message without acquiring a reference', async () => {
   const bridge = await loadBridge({ sessions: [sessionRow('session-live')] })
 
-  bridge.message({ type: 'synapse:send-message', requestId: 'r1', sessionId: 'session-live', text: '   ' })
+  bridge.message({ type: 'errata:send-message', requestId: 'r1', sessionId: 'session-live', text: '   ' })
 
   assert.deepEqual(bridge.calls.retain, [])
-  assert.equal(bridge.postedOf('synapse:bridge-error')[0].message, '消息不能为空')
+  assert.equal(bridge.postedOf('errata:bridge-error')[0].message, '消息不能为空')
 })
 
 test('mirrors the streaming reply the activated Chat view publishes', async () => {
@@ -570,14 +570,14 @@ test('mirrors the streaming reply the activated Chat view publishes', async () =
     retained: ['session-live'],
     partial: { turn: 1, step: 1, blocks: [{ kind: 'reasoning', text: '略' }, { kind: 'text', text: '正在分析' }] },
   })
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
 
   assert.deepEqual(bridge.chatActivated, ['chat'])
-  assert.deepEqual(bridge.postedOf('synapse:live-reply')[0], { source: 'dsh-synapse', type: 'synapse:live-reply', sessionId: 'session-live', running: true, text: '正在分析' })
+  assert.deepEqual(bridge.postedOf('errata:live-reply')[0], { source: 'dsh-errata', type: 'errata:live-reply', sessionId: 'session-live', running: true, text: '正在分析' })
 
   bridge.chatChanged()
-  assert.equal(bridge.postedOf('synapse:live-reply').length, 2)
-  assert.equal(bridge.postedOf('synapse:live-reply')[1].text, '正在分析')
+  assert.equal(bridge.postedOf('errata:live-reply').length, 2)
+  assert.equal(bridge.postedOf('errata:live-reply')[1].text, '正在分析')
 })
 
 test('rebuilds the live record when a same-id generation is replaced', async () => {
@@ -586,9 +586,9 @@ test('rebuilds the live record when a same-id generation is replaced', async () 
     retained: ['session-live'],
     partial: { turn: 1, step: 1, blocks: [{ kind: 'text', text: '第一代' }] },
   })
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
   assert.equal(bridge.calls.subscriptions, 4)
-  assert.equal(bridge.postedOf('synapse:live-reply').length, 1)
+  assert.equal(bridge.postedOf('errata:live-reply').length, 1)
 
   bridge.retire('session-live')
   bridge.listChanged()
@@ -596,9 +596,9 @@ test('rebuilds the live record when a same-id generation is replaced', async () 
   // The retired generation's two subscriptions are gone and exactly one fresh
   // pair replaced them.
   assert.equal(bridge.calls.subscriptions, 6)
-  assert.equal(bridge.postedOf('synapse:live-reply').length, 2)
+  assert.equal(bridge.postedOf('errata:live-reply').length, 2)
   bridge.chatChanged()
-  assert.equal(bridge.postedOf('synapse:live-reply').length, 3)
+  assert.equal(bridge.postedOf('errata:live-reply').length, 3)
 })
 
 test('observes a running Session the Client has not retained', async () => {
@@ -607,26 +607,26 @@ test('observes a running Session the Client has not retained', async () => {
     partial: { turn: 1, step: 1, blocks: [{ kind: 'text', text: '后台在跑' }] },
   })
 
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
 
   // The plugin owns the reference that makes this Chat view readable: 0.1.7
   // mints no Session scope implicitly, so a running card would otherwise show
   // no live state at all.
-  assert.deepEqual(bridge.calls.retain, [{ id: 'session-bg', source: 'synapse' }])
+  assert.deepEqual(bridge.calls.retain, [{ id: 'session-bg', source: 'errata' }])
   assert.deepEqual(bridge.chatActivated, ['chat'])
-  assert.deepEqual(bridge.postedOf('synapse:live-reply')[0], { source: 'dsh-synapse', type: 'synapse:live-reply', sessionId: 'session-bg', running: true, text: '后台在跑' })
+  assert.deepEqual(bridge.postedOf('errata:live-reply')[0], { source: 'dsh-errata', type: 'errata:live-reply', sessionId: 'session-bg', running: true, text: '后台在跑' })
 })
 
 test('releases its own reference once the Session stops running', async () => {
   const bridge = await loadBridge({ sessions: [sessionRow('session-bg', { running: true })] })
-  bridge.message({ type: 'synapse:map-ready' })
-  assert.deepEqual(bridge.calls.retain, [{ id: 'session-bg', source: 'synapse' }])
+  bridge.message({ type: 'errata:map-ready' })
+  assert.deepEqual(bridge.calls.retain, [{ id: 'session-bg', source: 'errata' }])
 
   bridge.setRunning('session-bg', false)
   bridge.listChanged()
 
   assert.deepEqual(bridge.calls.released, ['session-bg'])
-  assert.deepEqual(bridge.postedOf('synapse:live-reply').at(-1), { source: 'dsh-synapse', type: 'synapse:live-reply', sessionId: 'session-bg', running: false, text: '' })
+  assert.deepEqual(bridge.postedOf('errata:live-reply').at(-1), { source: 'dsh-errata', type: 'errata:live-reply', sessionId: 'session-bg', running: false, text: '' })
 })
 
 test('still reports a running Session whose Chat view is unavailable', async () => {
@@ -635,54 +635,54 @@ test('still reports a running Session whose Chat view is unavailable', async () 
     chatUnavailable: true,
   })
 
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
 
   assert.deepEqual(bridge.chatActivated, [])
-  assert.deepEqual(bridge.postedOf('synapse:live-reply')[0], { source: 'dsh-synapse', type: 'synapse:live-reply', sessionId: 'session-bg', running: true, text: '' })
+  assert.deepEqual(bridge.postedOf('errata:live-reply')[0], { source: 'dsh-errata', type: 'errata:live-reply', sessionId: 'session-bg', running: true, text: '' })
 })
 
 test('leaves an idle Session it neither owns nor needs unobserved', async () => {
   const bridge = await loadBridge({ sessions: [sessionRow('session-idle')] })
 
-  bridge.message({ type: 'synapse:request-current' })
+  bridge.message({ type: 'errata:request-current' })
 
   assert.deepEqual(bridge.chatActivated, [])
-  assert.deepEqual(bridge.postedOf('synapse:live-reply'), [])
+  assert.deepEqual(bridge.postedOf('errata:live-reply'), [])
 })
 
 test('creates a session without moving the DSH current selection', async () => {
   const bridge = await loadBridge({ sessions: [] })
 
-  bridge.message({ type: 'synapse:create-session', requestId: 'r1', workspaceId: 'workspace-1' })
+  bridge.message({ type: 'errata:create-session', requestId: 'r1', workspaceId: 'workspace-1' })
   await new Promise(resolve => setTimeout(resolve, 0))
 
   assert.deepEqual(bridge.calls.created, [{ workspaceId: 'workspace-1' }])
   assert.deepEqual(bridge.calls.opened, [])
-  assert.deepEqual(bridge.postedOf('synapse:created-session')[0].session, { id: 'session-new', title: 'session-new', cwd: null })
+  assert.deepEqual(bridge.postedOf('errata:created-session')[0].session, { id: 'session-new', title: 'session-new', cwd: null })
 })
 
 test('forks through the Session Controller and reports the child', async () => {
   const bridge = await loadBridge({ sessions: [sessionRow('session-parent')] })
 
-  bridge.message({ type: 'synapse:fork-session', requestId: 'r1', sessionId: 'session-parent', atSeq: 12 })
+  bridge.message({ type: 'errata:fork-session', requestId: 'r1', sessionId: 'session-parent', atSeq: 12 })
   await new Promise(resolve => setTimeout(resolve, 0))
 
   assert.deepEqual(bridge.calls.forked, [{ sessionId: 'session-parent', atSeq: 12, increaseTitle: true }])
-  assert.deepEqual(bridge.postedOf('synapse:forked-session')[0].session, { id: 'session-fork', title: 'DSH 分支' })
+  assert.deepEqual(bridge.postedOf('errata:forked-session')[0].session, { id: 'session-fork', title: 'DSH 分支' })
 })
 
 test('archives through the Workspace action and acknowledges the map', async () => {
   const bridge = await loadBridge({ sessions: [sessionRow('session-archive')] })
 
-  bridge.message({ type: 'synapse:archive-session', requestId: 'r-archive', sessionId: 'session-archive' })
+  bridge.message({ type: 'errata:archive-session', requestId: 'r-archive', sessionId: 'session-archive' })
   await new Promise(resolve => setTimeout(resolve, 0))
   await new Promise(resolve => setTimeout(resolve, 0))
 
   // One archive set: the map asks DSH, DSH archives, the map is told so it can
   // hide the card instead of diverging.
   assert.deepEqual(bridge.calls.archived, ['session-archive'])
-  assert.equal(bridge.postedOf('synapse:archived-session').at(-1).requestId, 'r-archive')
-  assert.deepEqual(bridge.postedOf('synapse:workspaces').at(-1).archivedSessionIds, ['session-archive'])
+  assert.equal(bridge.postedOf('errata:archived-session').at(-1).requestId, 'r-archive')
+  assert.deepEqual(bridge.postedOf('errata:workspaces').at(-1).archivedSessionIds, ['session-archive'])
 })
 
 test('releases every subscription and removes the shell when disposed', async () => {
@@ -691,8 +691,8 @@ test('releases every subscription and removes the shell when disposed', async ()
     retained: ['session-live'],
     partial: { turn: 1, step: 1, blocks: [{ kind: 'text', text: '正在分析' }] },
   })
-  bridge.message({ type: 'synapse:map-ready' })
-  const before = bridge.postedOf('synapse:live-reply').length
+  bridge.message({ type: 'errata:map-ready' })
+  const before = bridge.postedOf('errata:live-reply').length
   // The two service lists plus one Chat and one Session subscription.
   assert.equal(bridge.calls.subscriptions, 4)
 
@@ -701,7 +701,7 @@ test('releases every subscription and removes the shell when disposed', async ()
   bridge.listChanged()
   bridge.sessionChanged()
 
-  assert.equal(bridge.postedOf('synapse:live-reply').length, before)
+  assert.equal(bridge.postedOf('errata:live-reply').length, before)
   assert.equal(bridge.shell().removed, true)
 })
 
@@ -731,7 +731,7 @@ test('clears a pill a previous instance left on the page', async () => {
   // A hot reload or a second apply must not stack a second switch: the old one
   // is detached before the fresh shell mounts.
   assert.equal(bridge.stalePill().removed, true)
-  assert.equal(bridge.shell().className, 'dsh-synapse-host')
+  assert.equal(bridge.shell().className, 'dsh-errata-host')
   assert.ok(bridge.switchElement() !== null, 'the fresh pill is still mounted')
 })
 
@@ -748,7 +748,7 @@ const manySessions = () => Array.from({ length: 650 }, (_, index) => sessionRow(
 
 test('syncs 650 Chinese sessions in UTF-8 bounded batches and ignores streaming-only changes', async () => {
   const bridge = await loadBridge({ sessions: manySessions() })
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
   await bridge.advance(300)
   assert.ok(bridge.calls.fetches.length > 1)
   assert.ok(bridge.calls.fetches.every(call => call.bytes <= 24 * 1024))
@@ -771,7 +771,7 @@ test('syncs 650 Chinese sessions in UTF-8 bounded batches and ignores streaming-
 test('bounds removal-only batches as well as session batches', async () => {
   const rows = Array.from({ length: 650 }, (_, i) => sessionRow(`${i}-${'会话'.repeat(40)}`, { cwd: 'C:\\work' }))
   const bridge = await loadBridge({ sessions: rows })
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
   await bridge.advance(300)
   const before = bridge.calls.fetches.length
   for (const row of rows) bridge.deleteSession(row.id)
@@ -846,7 +846,7 @@ test('halts stable 400 errors, consumes their body, and resumes on metadata chan
   bridge.listChanged()
   await bridge.advance(300)
   assert.equal(bridge.calls.fetches.length, 2)
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
   await bridge.advance(300)
   assert.equal(bridge.calls.fetches.length, 3)
   assert.equal(consumed, 3)
@@ -927,7 +927,7 @@ test('rejects a single oversized metadata row without sending an oversized reque
   bridge.listChanged()
   await bridge.advance(300)
   assert.equal(bridge.calls.fetches.length, 0)
-  assert.equal(bridge.postedOf('synapse:bridge-error').at(-1).message, '单条会话信息过大')
+  assert.equal(bridge.postedOf('errata:bridge-error').at(-1).message, '单条会话信息过大')
   bridge.setSession(sessionRow('a', { cwd: '/work' }))
   bridge.listChanged()
   await bridge.advance(300)
@@ -963,19 +963,19 @@ test('keeps owned running references stable and releases live subscriptions whil
   const bridge = await loadBridge({ sessions: [sessionRow('a', { running: true })] })
   bridge.listChanged()
   assert.deepEqual(bridge.calls.retain, [])
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
   for (let i = 0; i < 20; i++) bridge.listChanged()
   assert.equal(bridge.calls.retain.length, 1)
   assert.deepEqual(bridge.calls.released, [])
   assert.equal(bridge.activeSubscriptions(), 4)
-  bridge.message({ type: 'synapse:close' })
+  bridge.message({ type: 'errata:close' })
   assert.deepEqual(bridge.calls.released, ['a'])
   assert.equal(bridge.activeSubscriptions(), 2)
   const scans = bridge.calls.scans
   for (let i = 0; i < 20; i++) { bridge.listChanged(); bridge.mutations() }
   assert.equal(bridge.calls.retain.length, 1)
   assert.equal(bridge.calls.scans, scans)
-  bridge.message({ type: 'synapse:map-ready' })
+  bridge.message({ type: 'errata:map-ready' })
   assert.equal(bridge.calls.retain.length, 2)
   assert.equal(bridge.activeSubscriptions(), 4)
   bridge.dispose()

@@ -83,8 +83,8 @@ function boundedError(value, bytes) {
 }
 
 function bodyOf(event) {
-  if (typeof event?.synapseBody === 'string') return { text: event.synapseBody, truncated: event.synapseTruncated === true,
-    ...(typeof event.synapseReasoning === 'string' ? { reasoning: event.synapseReasoning, reasoningTruncated: event.synapseReasoningTruncated === true } : {}) }
+  if (typeof event?.errataBody === 'string') return { text: event.errataBody, truncated: event.errataTruncated === true,
+    ...(typeof event.errataReasoning === 'string' ? { reasoning: event.errataReasoning, reasoningTruncated: event.errataReasoningTruncated === true } : {}) }
   switch (event?.type) {
     case 'user/message': return boundedContent(event.data?.content, BODY_LIMITS.textBytes, true)
     case 'assistant/message': {
@@ -163,7 +163,7 @@ export function bodiesFromEvents(thread, events, seqs) {
     if ((event?.type === 'tool/call' || event?.type === 'tool/result') && selection.callIds.has(toolId(event))) {
       const id = toolId(event)
       const previous = calls.get(id) ?? {}
-      const record = event.synapseTool ?? toolRecord(event)
+      const record = event.errataTool ?? toolRecord(event)
       calls.set(id, { ...previous, ...record, truncated: previous.truncated === true || record.truncated === true })
     }
   }
@@ -446,17 +446,17 @@ export class SessionLogReader {
         const kept = { seq: event.seq, type: ownString(String(event.type ?? '').slice(0, 256)) }
         if (wantedBody) {
           const body = bodyOf(event)
-          kept.synapseBody = body.text
-          kept.synapseTruncated = body.truncated
+          kept.errataBody = body.text
+          kept.errataTruncated = body.truncated
           if (typeof body.reasoning === 'string') {
-            kept.synapseReasoning = body.reasoning
-            kept.synapseReasoningTruncated = body.reasoningTruncated
+            kept.errataReasoning = body.reasoning
+            kept.errataReasoningTruncated = body.reasoningTruncated
           }
         }
         if (wantedTool) {
           const id = ownString(toolId(event))
           kept.data = event.type === 'tool/call' ? { callId: id } : { message: { source: { callId: id } } }
-          kept.synapseTool = toolRecord(event)
+          kept.errataTool = toolRecord(event)
         }
         // Conservative allowance for UTF-16 strings and object overhead, not
         // just compressed bytes or an item count.

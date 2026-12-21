@@ -18,7 +18,7 @@
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]))
   let adapter, dialog, view, timer, busy = false
   const query = values => new URLSearchParams(Object.entries(values).filter(([, value]) => value !== null && value !== undefined)).toString()
-  const request = (path, method, data) => adapter.api(`/synapse/api/reviews${path}`, method ? { method, body: JSON.stringify(data) } : {})
+  const request = (path, method, data) => adapter.api(`/errata/api/reviews${path}`, method ? { method, body: JSON.stringify(data) } : {})
   const button = (action, label, extra = '') => `<button type="button" data-review="${action}" ${extra}>${label}</button>`
   const field = (name, label, value, required = false, max = 4000) => `<label class="review-field">${label}<textarea name="${name}" maxlength="${max}" ${required ? 'required' : ''}>${escape(value)}</textarea></label>`
   const chineseViews = new Map()
@@ -73,7 +73,7 @@
   async function currentContext() {
     const context = adapter.context()
     if (!context.workspaceId && context.cwd) {
-      const { workspaces } = await adapter.api('/synapse/api/workspaces')
+      const { workspaces } = await adapter.api('/errata/api/workspaces')
       context.workspaceId = workspaces.find(item => item.cwd === context.cwd)?.id
     }
     return context
@@ -185,7 +185,7 @@
         ${view.run.action === 'retest' && output ? `<label class="review-field">人工验证结论<select name="verdict">${Object.entries({ uncertain: '待核实', passed: '通过', failed: '未通过' }).map(([key, label]) => `<option value="${key}" ${view.form.verdict === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>${field('note', '验证依据', view.form.note, true)}${button('check', '保存验证结论', view.run.revision !== view.item.revision ? 'disabled title="规则已变化，请重新验证"' : '')}` : ''}
         <footer>${button('refresh-result', '刷新结果')}${button('open-session', '在 DSH 查看')}${button('back', '返回记录')}</footer>`
     }
-    dialog.innerHTML = `<header class="review-header"><div><span class="review-kicker">TRACEFIX / HUMAN REVIEW</span><h2 id="review-heading">${heading}</h2></div>${button('close', '关闭', 'aria-label="关闭质检面板"')}</header><div class="review-content">${content}</div><p class="review-error" data-review-error role="alert"></p>`
+    dialog.innerHTML = `<header class="review-header"><div><span class="review-kicker">ERRATA / HUMAN REVIEW</span><h2 id="review-heading">${heading}</h2></div>${button('close', '关闭', 'aria-label="关闭质检面板"')}</header><div class="review-content">${content}</div><p class="review-error" data-review-error role="alert"></p>`
     if (view.mode === 'edit' && view.item) dialog.querySelector('[name="quote"]').readOnly = true
   }
 
@@ -258,7 +258,7 @@
     if (action === 'export') {
       const items = (await request(`?${query({ workspaceId: view.context.workspaceId })}`)).reviews
       const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), reviews: items }, null, 2)], { type: 'application/json' }))
-      const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'synapse-errors.json'; anchor.click()
+      const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'errata-errors.json'; anchor.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
       return
     }
@@ -275,14 +275,14 @@
       const checked = await request(`/${view.item.id}/prompt`, 'POST', { revision: view.item.revision, action: view.action, testQuestion: view.previewQuestion })
       if (checked.text !== view.prompt) throw new Error('发送内容已变化，请重新预览')
       const session = view.action === 'correction'
-        ? await adapter.rpc('synapse:fork-session', { sessionId: view.item.sessionId, atSeq: view.item.sourceSeq })
-        : await adapter.rpc('synapse:create-session', { workspaceId: view.context.dshWorkspaceId, cwd: view.context.cwd })
+        ? await adapter.rpc('errata:fork-session', { sessionId: view.item.sessionId, atSeq: view.item.sourceSeq })
+        : await adapter.rpc('errata:create-session', { workspaceId: view.context.dshWorkspaceId, cwd: view.context.cwd })
       const saved = await request(`/${view.item.id}/runs`, 'POST', { revision: view.item.revision, action: view.action, sessionId: session.id, testQuestion: view.previewQuestion })
       const prompt = view.prompt
       view = { mode: 'run', context: view.context, item: saved.review, run: saved.run, form: { note: '', verdict: 'uncertain' } }
       render()
       try {
-        await adapter.rpc('synapse:send-message', { sessionId: session.id, text: prompt })
+        await adapter.rpc('errata:send-message', { sessionId: session.id, text: prompt })
       } catch (error) {
         view.item = (await request(`/${view.item.id}/receipt`, 'POST', { runId: view.run.id, status: 'unknown' })).review
         view.run.status = 'unknown'; render()
@@ -314,7 +314,7 @@
     }
   }
 
-  globalThis.SynapseReviews = {
+  globalThis.ErrataReviews = {
     toolKind,
     reasoningView, translateReasoning, toggleReasoningChinese,
     mount(value) { adapter = value },

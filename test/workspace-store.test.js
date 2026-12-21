@@ -18,7 +18,7 @@ function hostSession(fields) {
 }
 
 test('persists a workspace, a DSH-linked thread, and a message', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-'))
   const dataFile = join(directory, 'state.json')
   const store = new WorkspaceStore(dataFile)
   const workspace = await store.create('调研 DSH 插件')
@@ -37,7 +37,7 @@ test('refuses to load an unreadable data file, and never rewrites it', async () 
   // revision restored a .v5-backup copy over it and saved, which discarded what
   // the broken file still held and rolled the map back to a snapshot of unknown
   // age. The store must fail instead, and leave both files byte-identical.
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-broken-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-broken-'))
   const dataFile = join(directory, 'state.json')
   const broken = '{"version":5,"workspaces":[{"id":"w1","threads":['
   const backup = JSON.stringify({ version: 5, hiddenSessionIds: [], workspaces: [] })
@@ -45,15 +45,15 @@ test('refuses to load an unreadable data file, and never rewrites it', async () 
   await writeFile(`${dataFile}.v5-backup`, backup, 'utf8')
 
   const store = new WorkspaceStore(dataFile)
-  await assert.rejects(store.ready, /synapse: cannot read/)
+  await assert.rejects(store.ready, /errata: cannot read/)
   // No mutation may run on a store whose state never loaded.
-  await assert.rejects(store.create('x'), /synapse: cannot read/)
+  await assert.rejects(store.create('x'), /errata: cannot read/)
 
   assert.equal(await readFile(dataFile, 'utf8'), broken)
   assert.equal(await readFile(`${dataFile}.v5-backup`, 'utf8'), backup)
 })
 test('projects committed DSH events once, folds tool process into the assistant card, and keeps fork lineage', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-projection-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-projection-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   const parent = hostSession({
     id: 'session-parent', header: {}, inheritedEventCount: 0,
@@ -86,7 +86,7 @@ test('projects committed DSH events once, folds tool process into the assistant 
 })
 
 test('projects a batch of session events in a single write', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-batch-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-batch-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   const session = hostSession({
     id: 'session-batch', header: { cwd: 'C:\\work\\batch' }, inheritedEventCount: 0,
@@ -110,7 +110,7 @@ test('projects a batch of session events in a single write', async () => {
 })
 
 test('retains a tool failure and exposes a failed turn without assistant text', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-error-projection-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-error-projection-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   await store.projectSession(hostSession({
     id: 'session-error', header: { cwd: 'C:\\work\\errors' }, inheritedEventCount: 0,
@@ -134,7 +134,7 @@ test('retains a tool failure and exposes a failed turn without assistant text', 
 })
 
 test('migrates v3 tool cards into the assistant process records', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-migrate-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-migrate-'))
   const dataFile = join(directory, 'state.json')
   await writeFile(dataFile, JSON.stringify({
     version: 3,
@@ -172,7 +172,7 @@ test('migrates v3 tool cards into the assistant process records', async () => {
 })
 
 test('does not persist the DSH runtime context as a user conversation turn', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-runtime-context-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-runtime-context-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   await store.projectSession(hostSession({
     id: 'runtime-context', header: { cwd: 'C:\\work\\canvas' }, inheritedEventCount: 0,
@@ -189,7 +189,7 @@ test('does not persist the DSH runtime context as a user conversation turn', asy
 })
 
 test('skips the harness skill catalogue instead of projecting it as a question', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-skill-catalog-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-skill-catalog-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   await store.projectSession(hostSession({
     id: 'skill-catalog', header: { cwd: 'C:\\work\\canvas' }, inheritedEventCount: 0,
@@ -217,7 +217,7 @@ test('skips the harness skill catalogue instead of projecting it as a question',
 })
 
 test('drops a stored skill catalogue on load only when its provenance confirms injection', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-catalog-prune-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-catalog-prune-'))
   const dataFile = join(directory, 'state.json')
   const at = '2026-01-01T00:00:00.000Z'
   await writeFile(dataFile, JSON.stringify({
@@ -247,7 +247,7 @@ test('drops a stored skill catalogue on load only when its provenance confirms i
 
 
 test('merges a browser fork callback with an already projected DSH fork', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-fork-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-fork-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   const parent = hostSession({ id: 'parent', header: {}, inheritedEventCount: 0, events: [] })
   const child = hostSession({ id: 'child', header: { parentSession: 'parent' }, inheritedEventCount: 0, events: [] })
@@ -262,7 +262,7 @@ test('merges a browser fork callback with an already projected DSH fork', async 
 })
 
 test('groups DSH sessions by their working directory', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-cwd-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-cwd-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   await store.projectSession(hostSession({ id: 'alpha', header: { cwd: 'C:\\work\\alpha' }, inheritedEventCount: 0, events: [] }))
   await store.projectSession(hostSession({ id: 'beta', header: { cwd: 'C:\\work\\beta' }, inheritedEventCount: 0, events: [] }))
@@ -272,7 +272,7 @@ test('groups DSH sessions by their working directory', async () => {
 })
 
 test('syncs non-blank DSH sessions into the matching canvas', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-sync-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-sync-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   await store.syncSessions([
     { id: 'blank', title: '空会话', cwd: 'C:\\work\\canvas', blank: true },
@@ -289,7 +289,7 @@ test('syncs non-blank DSH sessions into the matching canvas', async () => {
 })
 
 test('keeps DSH projection coordinates neutral instead of stacking by historical session count', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-neutral-position-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-neutral-position-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   await store.syncSessions([
     { id: 'first', title: '第一条', cwd: 'C:\\work\\canvas', blank: false },
@@ -302,7 +302,7 @@ test('keeps DSH projection coordinates neutral instead of stacking by historical
 })
 
 test('removes the canvas node when DSH removes the session', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-removed-session-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-removed-session-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   await store.syncSessions([{ id: 'removed', title: '将被归档', cwd: 'C:\\work\\canvas', blank: false }])
   await store.syncSessions([], ['removed'])
@@ -310,7 +310,7 @@ test('removes the canvas node when DSH removes the session', async () => {
 })
 
 test('removing a DSH node prevents replay from restoring it', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-remove-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-remove-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   const session = hostSession({ id: 'remove-me', header: { cwd: 'C:\\work\\remove' }, inheritedEventCount: 0, events: [] })
   const thread = await store.projectSession(session)
@@ -320,7 +320,7 @@ test('removing a DSH node prevents replay from restoring it', async () => {
 })
 
 test('archived canvas nodes stay hidden during a later DSH session sync', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-archive-sync-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-archive-sync-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   const session = { id: 'archived', title: '已归档', cwd: 'C:\\work\\archive', blank: false }
   await store.syncSessions([session])
@@ -332,7 +332,7 @@ test('archived canvas nodes stay hidden during a later DSH session sync', async 
 })
 
 test('does not rewrite an up-to-date v5 file on load', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-idempotent-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-idempotent-'))
   const dataFile = join(directory, 'state.json')
   const state = {
     version: 5,
@@ -357,7 +357,7 @@ test('does not rewrite an up-to-date v5 file on load', async () => {
 })
 
 test('coalesces deferred projection saves into one write', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-debounce-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-debounce-'))
   const dataFile = join(directory, 'state.json')
   const store = new WorkspaceStore(dataFile)
   const session = hostSession({ id: 's1', header: { cwd: 'C:\\work\\x' }, inheritedEventCount: 0 })
@@ -377,7 +377,7 @@ test('coalesces deferred projection saves into one write', async () => {
 })
 
 test('stores only a preview of a long message and keeps its length', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-excerpt-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-excerpt-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   const session = hostSession({ id: 's1', header: { cwd: 'C:\\work\\x' }, inheritedEventCount: 0 })
   await store.projectEvents(session, [
@@ -397,7 +397,7 @@ test('stores only a preview of a long message and keeps its length', async () =>
 })
 
 test('reloads message bodies from the session log on demand', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-bodies-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-bodies-'))
   const store = new WorkspaceStore(join(directory, 'state.json'))
   const session = hostSession({
     id: 'session-bodies', header: { cwd: 'C:\\work\\bodies' }, inheritedEventCount: 0,
@@ -428,7 +428,7 @@ test('reloads message bodies from the session log on demand', async () => {
 })
 
 test('reads a closed session log from disk so its bodies stay available', { skip: typeof zstdCompressSync !== 'function' && 'zstd compression unavailable' }, async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-synapse-session-log-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-errata-session-log-'))
   const workspaceDirectory = join(directory, '--C-work--')
   const sessionId = 'session-closed'
   const sessionDirectory = join(workspaceDirectory, sessionId)

@@ -61,9 +61,9 @@
 需要与上游相同的 DSH 和 Node 版本。先运行构建检查，再使用已有的 DSH profile 加载本地目录：
 
 ```sh
-cd /path/to/dsh-synapse
+cd /path/to/dsh-errata
 npm run build
-dsh plugin --profile desktop add "link:/path/to/dsh-synapse"
+dsh plugin --profile desktop add "link:/path/to/dsh-errata"
 ```
 
 命令行 Web 环境把 `desktop` 换成实际使用的 `web` profile。重启该 DSH Host 并刷新页面。这里没有自动修改用户现有 profile，也没有发布 npm 包。

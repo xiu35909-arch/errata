@@ -14,7 +14,7 @@ const event = (seq, text) => ({ seq, type: 'assistant/message', data: { message:
 const frame = events => zstdCompressSync(Buffer.from(events.map(value => JSON.stringify(value)).join('\n') + '\n'))
 
 async function logs(t, options = {}) {
-  const directory = await mkdtemp(join(tmpdir(), 'synapse-bounded-log-'))
+  const directory = await mkdtemp(join(tmpdir(), 'errata-bounded-log-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   async function put(id, data) {
     const path = join(directory, 'workspace', id)
@@ -206,7 +206,7 @@ test('selected caches exclude unrelated history and evict by bytes with mtime in
   assert.equal(f.reader.cache.size, 1)
   await f.put('session', frame([event(2, '更新后的正文')]))
   const updated = await f.reader.events('session', second)
-  assert.equal(updated[0].synapseBody, '更新后的正文')
+  assert.equal(updated[0].errataBody, '更新后的正文')
   assert.ok(f.reader.cacheBytes <= 2000)
 })
 

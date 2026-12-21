@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TraceFix · 首次支持提示预览</title>
+  <title>Errata · 首次支持提示预览</title>
   <link rel="stylesheet" href="styles.css">
   <style>
     body { min-height: 100vh; background: var(--select-hover); }
@@ -18,7 +18,7 @@
 </head>
 <body>
   <header class="preview-toolbar">
-    <strong>TraceFix · 首次支持提示预览</strong>
+    <strong>Errata · 首次支持提示预览</strong>
     <label>主题
       <select id="preview-theme">
         <option value="light">浅色</option>
@@ -32,7 +32,7 @@
   </header>
   <p class="preview-caption" id="preview-status" role="status">这是外观与按钮预览；此页不保存选择，可以反复查看。实际首次打开与记忆逻辑已接入 app.js。</p>
   <div class="preview-canvas" aria-hidden="true"></div>
-  <dialog class="settings-dialog support-dialog" id="preview-dialog" aria-labelledby="synapse-support-title" aria-describedby="synapse-support-copy">
+  <dialog class="settings-dialog support-dialog" id="preview-dialog" aria-labelledby="errata-support-title" aria-describedby="errata-support-copy">
     <button class="support-close" type="button" data-support-action="dismiss" aria-label="关闭支持提示" title="关闭">×</button>
     <div class="support-body">
       <svg class="support-mark" viewBox="0 0 120 64" aria-hidden="true">
@@ -41,10 +41,10 @@
         <circle class="support-mark-dot" cx="93" cy="50" r="5"/>
         <path class="support-mark-star" d="m96 4 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2-6.2 3.2 1.2-6.8-5-4.9 6.9-1Z"/>
       </svg>
-      <h2 id="synapse-support-title">欢迎使用知错 · TraceFix</h2>
-      <p class="support-copy" id="synapse-support-copy">让 Agent 的错误可见、可改、可复查。<span class="support-thanks">从会话地图查看推理和工具记录，标错后沉淀防错规则。</span></p>
+      <h2 id="errata-support-title">欢迎使用知错 · Errata</h2>
+      <p class="support-copy" id="errata-support-copy">让 Agent 的错误可见、可改、可复查。<span class="support-thanks">从会话地图查看推理和工具记录，标错后沉淀防错规则。</span></p>
       <div class="support-actions">
-        <a class="support-star" href="https://github.com/xiu35909-arch/tracefix" target="_blank" rel="noopener noreferrer" data-support-action="star" aria-label="查看 TraceFix 项目仓库（新窗口）">查看项目</a>
+        <a class="support-star" href="https://github.com/xiu35909-arch/errata" target="_blank" rel="noopener noreferrer" data-support-action="star" aria-label="查看 Errata 项目仓库（新窗口）">查看项目</a>
         <button class="support-skip" type="button" data-support-action="dismiss" autofocus>先体验</button>
       </div>
     </div>

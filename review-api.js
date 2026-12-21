@@ -63,30 +63,30 @@ export function reviewApi({ store, reviews, memory, chinese, threadBodies, readJ
     try {
       const url = new URL(req.url, 'http://dsh.local')
       const path = url.pathname
-      if (path === '/synapse/api/reviews/reasoning-zh' && ['GET', 'POST'].includes(req.method)) {
+      if (path === '/errata/api/reviews/reasoning-zh' && ['GET', 'POST'].includes(req.method)) {
         if (req.method === 'GET' && !/^\d+$/.test(url.searchParams.get('sourceSeq') ?? '')) throw new ReviewError('缺少消息编号')
         const input = req.method === 'POST' ? await readJson(req) : { threadId: url.searchParams.get('threadId'), sourceSeq: Number(url.searchParams.get('sourceSeq')) }
         const original = await source(input.threadId, input.sourceSeq, null, 'reasoning')
         return sendJson(res, 200, req.method === 'POST' ? { result: await chinese.translate(original) } : await chinese.lookup(original))
       }
-      if (path === '/synapse/api/reviews/memory' && req.method === 'PATCH') {
+      if (path === '/errata/api/reviews/memory' && req.method === 'PATCH') {
         const input = await readJson(req)
         await store.get(input.workspaceId)
         if (input.enabled && !memory.available) throw new ReviewError('长期记忆接口尚未加载，请重启 DSH 后重试', 409)
         return sendJson(res, 200, { memory: { ...await reviews.setMemory(input.workspaceId, input.enabled), available: memory.available } })
       }
-      if (path === '/synapse/api/reviews/source' && req.method === 'GET') {
+      if (path === '/errata/api/reviews/source' && req.method === 'GET') {
         const seq = url.searchParams.get('sourceSeq')
         if (seq === null || !/^\d+$/.test(seq)) throw new ReviewError('缺少消息编号')
         return sendJson(res, 200, { source: await source(url.searchParams.get('threadId'), Number(seq), url.searchParams.get('callId'), url.searchParams.get('sourcePart') ?? 'answer') })
       }
-      if (path === '/synapse/api/reviews/result' && req.method === 'GET') return sendJson(res, 200, await result(await reviews.get(url.searchParams.get('reviewId')), url.searchParams.get('runId')))
-      if (path === '/synapse/api/reviews/rules' && req.method === 'GET') {
+      if (path === '/errata/api/reviews/result' && req.method === 'GET') return sendJson(res, 200, await result(await reviews.get(url.searchParams.get('reviewId')), url.searchParams.get('runId')))
+      if (path === '/errata/api/reviews/rules' && req.method === 'GET') {
         const workspaceId = url.searchParams.get('workspaceId')
         await store.get(workspaceId)
         return sendJson(res, 200, ruleContext(await reviews.list(workspaceId), url.searchParams.get('sessionId')))
       }
-      if (path === '/synapse/api/reviews') {
+      if (path === '/errata/api/reviews') {
         if (req.method === 'GET') {
           const id = url.searchParams.get('workspaceId')
           await store.get(id)
@@ -98,7 +98,7 @@ export function reviewApi({ store, reviews, memory, chinese, threadBodies, readJ
           return sendJson(res, 201, { review: await reviews.create(input, await source(input.threadId, input.sourceSeq, input.callId, input.sourcePart)) })
         }
       }
-      const match = /^\/synapse\/api\/reviews\/([0-9a-f-]+)(?:\/(prompt|checks|runs|receipt))?$/.exec(path)
+      const match = /^\/errata\/api\/reviews\/([0-9a-f-]+)(?:\/(prompt|checks|runs|receipt))?$/.exec(path)
       if (match && !match[2] && req.method === 'PATCH') return sendJson(res, 200, { review: await reviews.update(match[1], await readJson(req)) })
       if (match && match[2] === 'prompt' && req.method === 'POST') {
         const input = await readJson(req)

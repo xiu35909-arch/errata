@@ -6,7 +6,7 @@ import { join } from 'node:path'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
 import { apply, WorkspaceStore } from '../index.js'
 
-const directory = await mkdtemp(join(tmpdir(), 'synapse-browser-'))
+const directory = await mkdtemp(join(tmpdir(), 'errata-browser-'))
 const artifacts = process.env.REVIEW_ARTIFACTS ?? join(directory, 'screenshots')
 await mkdir(artifacts, { recursive: true })
 const sessions = [], sent = [], routes = [], listeners = new Map()
@@ -48,10 +48,10 @@ apply({ sessions: { list: () => sessions }, effect: fn => fn(), on: (name, fn) =
   inject(_deps, apply) { apply(this) }, systemPrompt: { context(value) { memoryProvider = value } },
   logger: { warn: console.warn, error: console.error }, webServer: { register: route => { routes.push(route); return () => {} } },
 }, { dataFile, autoProjection: true })
-const host = `<!doctype html><html><meta charset="utf-8"><title>Synapse 浏览器验收 · 模拟 DSH</title><body style="margin:0"><div style="height:28px;background:#fff4d5;text-align:center;font:13px/28px system-ui">浏览器验收环境 · DSH 桥接与模型回复使用测试数据</div><iframe src="/synapse/" style="border:0;width:100%;height:calc(100vh - 28px)"></iframe><script>
-const send = data => document.querySelector('iframe').contentWindow.postMessage({source:'dsh-synapse',...data}, location.origin);
-function context(){send({type:'synapse:workspaces',workspaces:[{id:'native-workspace',title:'7 人团建 · 测试工作区',path:'/fixture',sessionIds:['original']}],archivedSessionIds:[]});send({type:'synapse:current-session',session:{id:'original',title:'预算案例',cwd:'/fixture'}});send({type:'synapse:map-opened'});}
-window.addEventListener('message', async e => {if(e.data?.source!=='dsh-synapse')return;const d=e.data;if(d.type==='synapse:request-current'){context();return;}if(!d.requestId)return;const r=await fetch('/fixture/action',{method:'POST',body:JSON.stringify(d)}).then(r=>r.json());send({...r,requestId:d.requestId});});
+const host = `<!doctype html><html><meta charset="utf-8"><title>Errata 浏览器验收 · 模拟 DSH</title><body style="margin:0"><div style="height:28px;background:#fff4d5;text-align:center;font:13px/28px system-ui">浏览器验收环境 · DSH 桥接与模型回复使用测试数据</div><iframe src="/errata/" style="border:0;width:100%;height:calc(100vh - 28px)"></iframe><script>
+const send = data => document.querySelector('iframe').contentWindow.postMessage({source:'dsh-errata',...data}, location.origin);
+function context(){send({type:'errata:workspaces',workspaces:[{id:'native-workspace',title:'7 人团建 · 测试工作区',path:'/fixture',sessionIds:['original']}],archivedSessionIds:[]});send({type:'errata:current-session',session:{id:'original',title:'预算案例',cwd:'/fixture'}});send({type:'errata:map-opened'});}
+window.addEventListener('message', async e => {if(e.data?.source!=='dsh-errata')return;const d=e.data;if(d.type==='errata:request-current'){context();return;}if(!d.requestId)return;const r=await fetch('/fixture/action',{method:'POST',body:JSON.stringify(d)}).then(r=>r.json());send({...r,requestId:d.requestId});});
 </script></body></html>`
 const server = createServer(async (req, res) => {
   try {
@@ -59,13 +59,13 @@ const server = createServer(async (req, res) => {
     if (req.url === '/fixture/action') {
       let body = ''; for await (const data of req) body += data
       const input = JSON.parse(body); let response
-      if (['synapse:create-session', 'synapse:fork-session'].includes(input.type)) {
-        const inherited = input.type === 'synapse:fork-session' ? sessions.find(s => s.id === input.sessionId).events.filter(e => e.seq <= input.atSeq) : []
+      if (['errata:create-session', 'errata:fork-session'].includes(input.type)) {
+        const inherited = input.type === 'errata:fork-session' ? sessions.find(s => s.id === input.sessionId).events.filter(e => e.seq <= input.atSeq) : []
         const session = make(`fixture-${sessions.length}`, structuredClone(inherited))
         session.inheritedEventCount = inherited.length
         listeners.get('session/created')?.(session)
-        response = { type: input.type === 'synapse:fork-session' ? 'synapse:forked-session' : 'synapse:created-session', session: { id: session.id, cwd: '/fixture', title: '测试运行' } }
-      } else if (input.type === 'synapse:send-message') {
+        response = { type: input.type === 'errata:fork-session' ? 'errata:forked-session' : 'errata:created-session', session: { id: session.id, cwd: '/fixture', title: '测试运行' } }
+      } else if (input.type === 'errata:send-message') {
         sent.push(input)
         const session = sessions.find(s => s.id === input.sessionId)
         await listeners.get('agent/pre-step')({ agent: { session } }, async () => ({ kind: 'enter' }))
@@ -75,8 +75,8 @@ const server = createServer(async (req, res) => {
         const reply = input.text.includes('仅输出 JSON') ? JSON.stringify({ reason: '测试建议：把总额误当成人均。', prevention: '测试规则：预算分配前确认总额和人数，再核对合计。', tests: ['3 人总预算 600 元'] }) : '测试返回：7 人合计 1300 元，小于总预算 1400 元。'
         event(session, 'assistant/message', { message: { content: [{ type: 'text', text: reply }] } })
         event(session, 'turn/end', { reason: { kind: 'completed' } })
-        response = { type: 'synapse:message-sent', sessionId: session.id }
-      } else response = { type: 'synapse:bridge-error', message: '测试环境未实现该操作' }
+        response = { type: 'errata:message-sent', sessionId: session.id }
+      } else response = { type: 'errata:bridge-error', message: '测试环境未实现该操作' }
       res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(response)); return
     }
     const path = new URL(req.url, 'http://localhost').pathname
@@ -89,7 +89,7 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH })
 const page = await browser.newPage({ viewport: { width: 1440, height: 1050 }, deviceScaleFactor: 1 })
 const errors = []; page.on('pageerror', error => errors.push(error.message))
-await page.addInitScript(() => localStorage.setItem('dsh-synapse:support-prompt:v1', 'dismissed'))
+await page.addInitScript(() => localStorage.setItem('dsh-errata:support-prompt:v1', 'dismissed'))
 const origin = `http://127.0.0.1:${server.address().port}`
 const frame = page.frameLocator('iframe')
 const click = action => frame.locator(`[data-review="${action}"]`).first().click()

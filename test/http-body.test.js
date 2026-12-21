@@ -10,7 +10,7 @@ import { apply, WorkspaceStore } from '../index.js'
 // Use real IncomingMessage/ServerResponse and TCP keep-alive. A Readable double
 // cannot prove that unread bytes are drained or that the next request is safe.
 async function fixture(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'synapse-http-body-'))
+  const directory = await mkdtemp(join(tmpdir(), 'errata-http-body-'))
   const dataFile = join(directory, 'state.json')
   const sessions = Array.from({ length: 650 }, (_, i) => ({
     id: `session-${i}-${'id'.repeat(32)}`,
@@ -30,7 +30,7 @@ async function fixture(t) {
     logger: { warn() {}, error: error => errors.push(error) },
     sessions: { list: () => [] },
     effect: effect => effect(),
-    webServer: { register(route) { if (route.path === '/synapse/api') handler = route.handler; return () => {} } },
+    webServer: { register(route) { if (route.path === '/errata/api') handler = route.handler; return () => {} } },
   }, { dataFile, autoProjection: false })
   let connections = 0
   const server = createServer((req, res) => { void handler(req, res) })
@@ -87,10 +87,10 @@ test('bulk routes accept 650 Chinese sessions and selectors above 32 KiB', async
   const body = JSON.stringify({ sessions, removedSessionIds: [] })
   assert.ok(Buffer.byteLength(body) > 32 * 1024)
   assert.ok(Buffer.byteLength(body) < 4 * 1024 * 1024)
-  assert.equal((await send('/synapse/api/sessions/sync', body).result).status, 200)
+  assert.equal((await send('/errata/api/sessions/sync', body).result).status, 200)
   const query = JSON.stringify({ sessionIds: sessions.map(row => row.id) })
   assert.ok(Buffer.byteLength(query) > 32 * 1024)
-  const selected = await send('/synapse/api/threads/query', query).result
+  const selected = await send('/errata/api/threads/query', query).result
   assert.equal(selected.status, 200)
   assert.equal(selected.body.threads.length, 650)
   assert.deepEqual(errors, [])
@@ -100,11 +100,11 @@ test('repeated rejected bodies are drained and the same TCP connection remains u
   const { send, connections, errors } = await fixture(t)
   const oversized = JSON.stringify({ title: '中'.repeat(80 * 1024) })
   for (let i = 0; i < 25; i++) {
-    const rejected = await send('/synapse/api/workspaces', oversized).result
+    const rejected = await send('/errata/api/workspaces', oversized).result
     assert.equal(rejected.status, 400)
     assert.equal(rejected.headers.connection, 'keep-alive')
     assert.match(rejected.body.error, /过大/)
-    const valid = await send('/synapse/api/threads/query', '{"sessionIds":[]}').result
+    const valid = await send('/errata/api/threads/query', '{"sessionIds":[]}').result
     assert.equal(valid.status, 200)
     assert.equal(valid.reusedSocket, true)
   }
@@ -114,10 +114,10 @@ test('repeated rejected bodies are drained and the same TCP connection remains u
 
 test('chunked oversized and malformed requests leave no unread tail on keep-alive', async t => {
   const { send, connections } = await fixture(t)
-  assert.equal((await send('/synapse/api/workspaces', JSON.stringify({ title: 'x'.repeat(240 * 1024) }), { chunked: true }).result).status, 400)
-  assert.equal((await send('/synapse/api/workspaces', '{"title":', { chunked: true }).result).status, 400)
-  assert.equal((await send('/synapse/api/sessions/sync', 'null').result).status, 400)
-  const valid = await send('/synapse/api/threads/query', '{"sessionIds":[]}').result
+  assert.equal((await send('/errata/api/workspaces', JSON.stringify({ title: 'x'.repeat(240 * 1024) }), { chunked: true }).result).status, 400)
+  assert.equal((await send('/errata/api/workspaces', '{"title":', { chunked: true }).result).status, 400)
+  assert.equal((await send('/errata/api/sessions/sync', 'null').result).status, 400)
+  const valid = await send('/errata/api/threads/query', '{"sessionIds":[]}').result
   assert.equal(valid.status, 200)
   assert.equal(valid.reusedSocket, true)
   assert.equal(connections(), 1)
@@ -126,20 +126,20 @@ test('chunked oversized and malformed requests leave no unread tail on keep-aliv
 test('bulk requests above 4 MiB are rejected after draining, and Host checks still apply', async t => {
   const { send, connections } = await fixture(t)
   const oversized = JSON.stringify({ sessions: [], padding: 'x'.repeat(4 * 1024 * 1024) })
-  assert.equal((await send('/synapse/api/sessions/sync', oversized, { chunked: true }).result).status, 400)
-  assert.equal((await send('/synapse/api/threads/query', '{"sessionIds":[]}', { host: 'untrusted.example' }).result).status, 403)
-  assert.equal((await send('/synapse/api/threads/query', '{"sessionIds":[]}').result).status, 200)
+  assert.equal((await send('/errata/api/sessions/sync', oversized, { chunked: true }).result).status, 400)
+  assert.equal((await send('/errata/api/threads/query', '{"sessionIds":[]}', { host: 'untrusted.example' }).result).status, 403)
+  assert.equal((await send('/errata/api/threads/query', '{"sessionIds":[]}').result).status, 200)
   assert.equal(connections(), 1)
 })
 
 test('an upload declared above the drain cap receives an explicit close response', async t => {
   const { send, connections } = await fixture(t)
-  const { result, upload } = send('/synapse/api/sessions/sync', '{', { declaredLength: 16 * 1024 * 1024 + 1, stall: true })
+  const { result, upload } = send('/errata/api/sessions/sync', '{', { declaredLength: 16 * 1024 * 1024 + 1, stall: true })
   const rejected = await result
   upload.destroy()
   assert.equal(rejected.status, 400)
   assert.equal(rejected.headers.connection, 'close')
-  assert.equal((await send('/synapse/api/threads/query', '{"sessionIds":[]}').result).status, 200)
+  assert.equal((await send('/errata/api/threads/query', '{"sessionIds":[]}').result).status, 200)
   assert.equal(connections(), 2)
 })
 
@@ -147,7 +147,7 @@ test('a stalled upload times out and closes without changing host socket timeout
   const { send, server } = await fixture(t)
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const arriving = once(server, 'request')
-  const { result, upload } = send('/synapse/api/sessions/sync', '{', { declaredLength: 100, stall: true })
+  const { result, upload } = send('/errata/api/sessions/sync', '{', { declaredLength: 100, stall: true })
   const [incoming] = await arriving
   const hostTimeout = incoming.socket.timeout
   t.mock.timers.tick(15_000)
@@ -162,7 +162,7 @@ test('a stalled upload times out and closes without changing host socket timeout
 
 test('a chunked upload that crosses the drain cap also closes explicitly', async t => {
   const { send } = await fixture(t)
-  const rejected = await send('/synapse/api/sessions/sync', 'x'.repeat(16 * 1024 * 1024 + 1), { chunked: true }).result
+  const rejected = await send('/errata/api/sessions/sync', 'x'.repeat(16 * 1024 * 1024 + 1), { chunked: true }).result
   assert.equal(rejected.status, 400)
   assert.equal(rejected.headers.connection, 'close')
 })

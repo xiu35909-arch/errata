@@ -1,10 +1,30 @@
 const app = document.querySelector('#app')
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual'
-const LEGACY_CARD_POSITIONS_KEY = 'dsh-synapse:card-positions'
-const CARD_POSITIONS_KEY = 'dsh-synapse:card-positions:v3'
-const COLLAPSED_CARDS_KEY = 'dsh-synapse:collapsed-cards:v1'
-const QUICK_PHRASES_KEY = 'dsh-synapse:quick-phrases:v1'
-const PREFERENCES_KEY = 'dsh-synapse:preferences:v1'
+// TraceFix (dsh-synapse) stored canvas preferences under `dsh-synapse:` keys.
+// Copy them to the `dsh-errata:` prefix once so existing browsers keep their
+// layout after upgrading; values that already exist under the new prefix win.
+function migrateLegacyStorage() {
+  try {
+    const legacyPrefix = 'dsh-synapse:'
+    const currentPrefix = 'dsh-errata:'
+    const legacyKeys = []
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index)
+      if (key !== null && key.startsWith(legacyPrefix)) legacyKeys.push(key)
+    }
+    for (const key of legacyKeys) {
+      const next = currentPrefix + key.slice(legacyPrefix.length)
+      const value = localStorage.getItem(key)
+      if (value !== null && localStorage.getItem(next) === null) localStorage.setItem(next, value)
+    }
+  } catch { /* Storage can be disabled; migration is best-effort. */ }
+}
+migrateLegacyStorage()
+const LEGACY_CARD_POSITIONS_KEY = 'dsh-errata:card-positions'
+const CARD_POSITIONS_KEY = 'dsh-errata:card-positions:v3'
+const COLLAPSED_CARDS_KEY = 'dsh-errata:collapsed-cards:v1'
+const QUICK_PHRASES_KEY = 'dsh-errata:quick-phrases:v1'
+const PREFERENCES_KEY = 'dsh-errata:preferences:v1'
 const DEFAULT_PREFERENCES = Object.freeze({ zoomSpeed: 'standard', wheelBehavior: 'pan', sendShortcut: 'modifier-enter', readingSize: 'standard', theme: 'host' })
 const ZOOM_SPEED_FACTORS = Object.freeze({ slow: .6, standard: 1, fast: 1.6 })
 function normalizePreferences(value) {
@@ -71,7 +91,7 @@ const savedQuickPhrases = (() => {
 })()
 const savedBranchAnchors = (() => {
   try {
-    const value = JSON.parse(localStorage.getItem('dsh-synapse:branch-anchors') ?? '[]')
+    const value = JSON.parse(localStorage.getItem('dsh-errata:branch-anchors') ?? '[]')
     return Array.isArray(value) ? value.filter(item => Array.isArray(item) && typeof item[0] === 'string' && typeof item[1] === 'string') : []
   } catch { return [] }
 })()
@@ -79,7 +99,7 @@ const savedCardPositions = (() => {
   try {
     // Drop formats that were never persisted; the current key stores drags.
     localStorage.removeItem(LEGACY_CARD_POSITIONS_KEY)
-    localStorage.removeItem('dsh-synapse:card-positions:v2')
+    localStorage.removeItem('dsh-errata:card-positions:v2')
     const value = JSON.parse(localStorage.getItem(CARD_POSITIONS_KEY) ?? '[]')
     return Array.isArray(value) ? value.filter(item => Array.isArray(item) && typeof item[0] === 'string' && item[1] !== null && Number.isFinite(item[1].x) && Number.isFinite(item[1].y)) : []
   } catch { return [] }
@@ -126,8 +146,8 @@ const formatTime = value => new Date(value).toLocaleString('zh-CN', { month: 'nu
 const currentThread = () => state.workspace?.threads.find(thread => thread.id === state.activeId) ?? state.workspace?.threads[0] ?? null
 const threadListTitle = thread => thread.dshSessionTitle ?? thread.title ?? questionFor(thread)
 
-const bodyCache = new SynapseCache.BodyCache()
-const bodyLoader = new SynapseCache.BodyLoader({
+const bodyCache = new ErrataCache.BodyCache()
+const bodyLoader = new ErrataCache.BodyLoader({
   cache: bodyCache,
   request: (path, signal) => api(path, { signal }),
   onUpdate: entries => {
@@ -242,7 +262,7 @@ function releaseRenderedBodies() {
 function rememberBranchAnchor(sessionId, cardId) {
   invalidateCanvasGraph()
   state.branchAnchors.set(sessionId, cardId)
-  try { localStorage.setItem('dsh-synapse:branch-anchors', JSON.stringify([...state.branchAnchors])) } catch { /* Private browsing may disable local storage. */ }
+  try { localStorage.setItem('dsh-errata:branch-anchors', JSON.stringify([...state.branchAnchors])) } catch { /* Private browsing may disable local storage. */ }
 }
 
 function persistCardPositions() {
@@ -270,7 +290,7 @@ function resetCardPositions() {
   persistCardPositions()
   try {
     localStorage.removeItem(LEGACY_CARD_POSITIONS_KEY)
-    localStorage.removeItem('dsh-synapse:card-positions:v2')
+    localStorage.removeItem('dsh-errata:card-positions:v2')
   } catch { /* Private browsing may disable local storage. */ }
 }
 
@@ -281,9 +301,9 @@ function resetCanvasCamera() {
 }
 
 async function api(path, options = {}) {
-  // Call sites use the server's logical /synapse namespace. Resolve requests
+  // Call sites use the server's logical /errata namespace. Resolve requests
   // inside this map document so a prefix-stripping proxy keeps its public path.
-  const url = new URL(path.replace(/^\/synapse\//, ''), document.baseURI)
+  const url = new URL(path.replace(/^\/errata\//, ''), document.baseURI)
   const response = await fetch(url, { ...options, headers: { 'content-type': 'application/json', ...(options.headers ?? {}) } })
   const body = await response.json().catch(() => ({}))
   if (!response.ok) throw Object.assign(new Error(body.error ?? '请求失败'), { status: response.status })
@@ -291,11 +311,11 @@ async function api(path, options = {}) {
 }
 
 function post(type, payload = {}) {
-  if (window.parent !== window) window.parent.postMessage({ source: 'dsh-synapse', type, ...payload }, window.location.origin)
+  if (window.parent !== window) window.parent.postMessage({ source: 'dsh-errata', type, ...payload }, window.location.origin)
 }
 
 function dshRpc(type, payload = {}) {
-  if (window.parent === window) return Promise.reject(new Error('请从 DSH 页面打开 Synapse 后再操作会话'))
+  if (window.parent === window) return Promise.reject(new Error('请从 DSH 页面打开 Errata 后再操作会话'))
   const requestId = crypto.randomUUID()
   post(type, { requestId, ...payload })
   return new Promise((resolve, reject) => {
@@ -390,7 +410,7 @@ async function threadsForDshWorkspace(workspace) {
   if (batch.length > 0) batches.push(batch)
   const threads = []
   for (const sessionIds of batches) {
-    const body = await api('/synapse/api/threads/query', { method: 'POST', body: JSON.stringify({ sessionIds }) })
+    const body = await api('/errata/api/threads/query', { method: 'POST', body: JSON.stringify({ sessionIds }) })
     threads.push(...body.threads)
   }
   return threads
@@ -450,7 +470,7 @@ async function openCurrentWorkspace({ preserveCanvasCamera = false } = {}) {
 
 async function refreshSummaries({ renderAfter = true, loadWorkspace = true } = {}) {
   const before = JSON.stringify(state.summaries)
-  const body = await api('/synapse/api/workspaces')
+  const body = await api('/errata/api/workspaces')
   state.summaries = body.workspaces
   const changed = before !== JSON.stringify(state.summaries)
   if (!loadWorkspace) return changed
@@ -469,7 +489,7 @@ async function openWorkspace(id, { renderAfter = true } = {}) {
   prepareWorkspaceCaches(id)
   try {
     const summariesSignature = JSON.stringify(state.summaries)
-    const body = await api(`/synapse/api/workspaces/${id}`)
+    const body = await api(`/errata/api/workspaces/${id}`)
     if (load !== state.workspaceLoad) return
     if (state.workspace?.id !== body.workspace.id) resetCanvasCamera()
     state.workspace = body.workspace
@@ -503,7 +523,7 @@ async function refreshCurrentWorkspace() {
   const summariesSignature = JSON.stringify(state.summaries)
   const workspace = current.id.startsWith('dsh:')
     ? (selected === undefined ? null : dshWorkspaceProjection(selected, await threadsForDshWorkspace(selected)))
-    : (await api(`/synapse/api/workspaces/${current.id}`)).workspace
+    : (await api(`/errata/api/workspaces/${current.id}`)).workspace
   if (workspace === null || state.workspace !== current || load !== state.workspaceLoad || state.workspaceLoadBusy || selected !== selectedDshWorkspace() || !canReplaceView()) return false
   // A failed fetch never advances this signature: the next poll must retry
   // even if the server's summaries have stopped changing.
@@ -571,7 +591,7 @@ async function archiveThread(thread) {
   if (thread.dshSessionId !== null) {
     if (!window.confirm(`在 DSH 中归档「${thread.title}」及其分支？DSH 侧会话也会被归档。`)) return
     try {
-      await dshRpc('synapse:archive-session', { sessionId: thread.dshSessionId })
+      await dshRpc('errata:archive-session', { sessionId: thread.dshSessionId })
     } catch (error) {
       setError(error instanceof Error ? error.message : '归档失败')
       return
@@ -585,7 +605,7 @@ async function archiveThread(thread) {
     return
   }
   if (!window.confirm(`归档画布中的「${thread.title}」及其分支？DSH 原会话会保留，可在 DSH 内继续查看。`)) return
-  await api(`/synapse/api/threads/${thread.id}`, { method: 'DELETE' })
+  await api(`/errata/api/threads/${thread.id}`, { method: 'DELETE' })
   state.historyBySession.delete(thread.dshSessionId)
   state.detailScrollByThread.delete(thread.id)
   state.detailTargetCardId = state.detailThreadId === thread.id ? null : state.detailTargetCardId
@@ -656,7 +676,7 @@ async function sendMessage(thread, text) {
   state.error = ''
   render()
   try {
-    await dshRpc('synapse:send-message', { sessionId: thread.dshSessionId, text })
+    await dshRpc('errata:send-message', { sessionId: thread.dshSessionId, text })
     void loadThreadHistory(thread)
   } catch (error) {
     state.pendingReplies.delete(thread.dshSessionId)
@@ -676,8 +696,8 @@ async function submitDraft() {
   render()
   try {
     if (draft.kind === 'new') {
-      const session = await dshRpc('synapse:create-session', { workspaceId: state.selectedDshWorkspaceId, cwd: state.currentDsh?.cwd })
-      await dshRpc('synapse:send-message', { sessionId: session.id, text })
+      const session = await dshRpc('errata:create-session', { workspaceId: state.selectedDshWorkspaceId, cwd: state.currentDsh?.cwd })
+      await dshRpc('errata:send-message', { sessionId: session.id, text })
       state.draft = null
       render()
       window.setTimeout(() => {
@@ -692,16 +712,16 @@ async function submitDraft() {
       await sendMessage(parent, text)
       return
     }
-    const session = await dshRpc('synapse:fork-session', { sessionId: parent.dshSessionId, atSeq: draft.atSeq })
+    const session = await dshRpc('errata:fork-session', { sessionId: parent.dshSessionId, atSeq: draft.atSeq })
     if (draft.anchorId !== undefined) rememberBranchAnchor(session.id, draft.anchorId)
-    const result = await api(`/synapse/api/threads/${parent.id}/branch`, { method: 'POST', body: JSON.stringify({ title: text.slice(0, 42), dshSessionId: session.id, dshSessionTitle: session.title, position: branchPosition }) })
+    const result = await api(`/errata/api/threads/${parent.id}/branch`, { method: 'POST', body: JSON.stringify({ title: text.slice(0, 42), dshSessionId: session.id, dshSessionTitle: session.title, position: branchPosition }) })
     if (state.workspace !== null && !state.workspace.threads.some(thread => thread.id === result.thread.id || thread.dshSessionId === result.thread.dshSessionId)) state.workspace.threads.push(result.thread)
     state.activeId = result.thread.id
     state.draft = null
     state.pendingReplies.set(result.thread.dshSessionId, { text, at: Date.now() })
     invalidateCanvasGraph()
     render()
-    await dshRpc('synapse:send-message', { sessionId: result.thread.dshSessionId, text })
+    await dshRpc('errata:send-message', { sessionId: result.thread.dshSessionId, text })
     void loadThreadHistory(result.thread)
     await refreshProjection()
   } catch (error) {
@@ -838,8 +858,8 @@ function markdownBlock(text) {
 // Markdown parsing is pure CPU and repeats for every card on every canvas
 // rebuild; cache the rendered HTML by input text so stable answers are never
 // re-parsed. Count the input key and HTML, not just the number of entries.
-const MARKDOWN_CACHE_LIMIT = SynapseCache.LIMITS.markdownEntries
-const markdownCache = new SynapseCache.ByteLru(SynapseCache.LIMITS.markdownBytes, MARKDOWN_CACHE_LIMIT)
+const MARKDOWN_CACHE_LIMIT = ErrataCache.LIMITS.markdownEntries
+const markdownCache = new ErrataCache.ByteLru(ErrataCache.LIMITS.markdownBytes, MARKDOWN_CACHE_LIMIT)
 function renderMarkdown(text, cache = true) {
   const key = String(text)
   const cached = cache ? markdownCache.get(key) : undefined
@@ -848,8 +868,8 @@ function renderMarkdown(text, cache = true) {
   const rendered = parts.map((part, index) => index % 2 === 1
     ? `<pre><code>${escapeHtml(part.replace(/^\w*\n/, ''))}</code></pre>`
     : markdownBlock(part)).join('')
-  const bytes = SynapseCache.textBytes(key) + SynapseCache.textBytes(rendered) + 128
-  if (cache && bytes <= SynapseCache.LIMITS.markdownEntryBytes) markdownCache.set(key, rendered, SynapseCache.textBytes(rendered))
+  const bytes = ErrataCache.textBytes(key) + ErrataCache.textBytes(rendered) + 128
+  if (cache && bytes <= ErrataCache.LIMITS.markdownEntryBytes) markdownCache.set(key, rendered, ErrataCache.textBytes(rendered))
   return rendered
 }
 
@@ -945,7 +965,7 @@ function placeConversationCards(cards) {
     const position = state.cardPositions.get(card.id) ?? state.cardPositions.get(card.positionKey)
     return position === undefined ? [] : [[card.id, { x: position.x, y: position.y }]]
   }))
-  const occupied = new SynapseCache.RegionIndex()
+  const occupied = new ErrataCache.RegionIndex()
   for (const card of cards) {
     const position = saved.get(card.id)
     if (position !== undefined) {
@@ -1046,7 +1066,7 @@ function conversationCards(threads) {
             if (entry.callId && processIds.has(entry.callId)) continue
             if (entry.callId) processIds.add(entry.callId)
             processCount += 1
-            processCounts[globalThis.SynapseReviews?.toolKind?.(entry.name)?.group ?? 'unknown'] += 1
+            processCounts[globalThis.ErrataReviews?.toolKind?.(entry.name)?.group ?? 'unknown'] += 1
           }
         }
         else if (reply.kind === 'tool') { processCount += 1; processCounts.unknown += 1 }
@@ -1385,9 +1405,9 @@ function styledSelect({ id, label, value, options, disabled = false, attributes 
   const current = selected?.value ?? ''
   const text = selected?.label ?? '暂无可选项'
   const unavailable = disabled || options.length === 0
-  return `<span class="synapse-select" data-morph-key="select:${id}" data-select-value="${escapeHtml(current)}">
+  return `<span class="errata-select" data-morph-key="select:${id}" data-select-value="${escapeHtml(current)}">
     <select id="${id}" hidden tabindex="-1" aria-hidden="true" aria-label="${escapeHtml(label)}" ${attributes} ${unavailable ? 'disabled' : ''}>${options.map(option => `<option value="${escapeHtml(option.value)}" title="${escapeHtml(option.title ?? option.label)}" ${option.value === current ? 'selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}</select>
-    <button class="synapse-select-trigger" type="button" data-select-trigger="${id}" aria-haspopup="listbox" aria-controls="${id}-menu" aria-expanded="${activeSelectMenu?.select.id === id}" aria-label="${escapeHtml(`${label}：${text}`)}" title="${escapeHtml(selected?.title ?? text)}" ${unavailable ? 'disabled' : ''}><span class="synapse-select-value">${escapeHtml(text)}</span><svg class="synapse-select-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+    <button class="errata-select-trigger" type="button" data-select-trigger="${id}" aria-haspopup="listbox" aria-controls="${id}-menu" aria-expanded="${activeSelectMenu?.select.id === id}" aria-label="${escapeHtml(`${label}：${text}`)}" title="${escapeHtml(selected?.title ?? text)}" ${unavailable ? 'disabled' : ''}><span class="errata-select-value">${escapeHtml(text)}</span><svg class="errata-select-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
   </span>`
 }
 
@@ -1449,7 +1469,7 @@ function positionSelectMenu() {
 }
 
 function syncSelectControls(scope) {
-  for (const wrapper of scope.querySelectorAll('.synapse-select')) {
+  for (const wrapper of scope.querySelectorAll('.errata-select')) {
     // Native selectedness becomes dirty after a value change. Reconcile the
     // backing value explicitly when the host supplies a newer workspace.
     wrapper.querySelector('select').value = wrapper.dataset.selectValue
@@ -1464,17 +1484,17 @@ function openSelectMenu(trigger, { last = false } = {}) {
   if (activeSelectMenu?.trigger === trigger) { closeSelectMenu(); return }
   closeCanvasMenu({ restoreFocus: false })
   closeSelectMenu({ restoreFocus: false })
-  const select = trigger.closest('.synapse-select')?.querySelector('select')
+  const select = trigger.closest('.errata-select')?.querySelector('select')
   if (!(select instanceof HTMLSelectElement) || select.disabled) return
   const options = selectOptions(select)
   if (options.length === 0) return
   const menu = document.createElement('div')
-  menu.className = 'synapse-select-menu'
+  menu.className = 'errata-select-menu'
   menu.id = `${select.id}-menu`
   menu.tabIndex = -1
   menu.setAttribute('role', 'listbox')
   menu.setAttribute('aria-label', select.getAttribute('aria-label'))
-  menu.innerHTML = options.map((option, index) => `<div class="synapse-select-option" id="${menu.id}-${index}" role="option" aria-selected="${option.value === select.value}" data-select-option="${index}" title="${escapeHtml(option.title || option.label)}"><span>${escapeHtml(option.label)}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8 3 3 6-6"/></svg></div>`).join('')
+  menu.innerHTML = options.map((option, index) => `<div class="errata-select-option" id="${menu.id}-${index}" role="option" aria-selected="${option.value === select.value}" data-select-option="${index}" title="${escapeHtml(option.title || option.label)}"><span>${escapeHtml(option.label)}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8 3 3 6-6"/></svg></div>`).join('')
   const controller = new AbortController()
   const { signal } = controller
   const owner = trigger.closest('dialog') ?? document.body
@@ -1509,8 +1529,8 @@ function openSelectMenu(trigger, { last = false } = {}) {
     }
     const changed = select.value !== option.value
     select.value = option.value
-    select.closest('.synapse-select').dataset.selectValue = option.value
-    trigger.querySelector('.synapse-select-value').textContent = option.label
+    select.closest('.errata-select').dataset.selectValue = option.value
+    trigger.querySelector('.errata-select-value').textContent = option.label
     trigger.setAttribute('aria-label', `${select.getAttribute('aria-label')}：${option.label}`)
     trigger.title = option.title || option.label
     closeSelectMenu()
@@ -1671,8 +1691,8 @@ function openCanvasMenu(trigger, { last = false } = {}) {
   const options = canvasMenuOptions(kind)
   if (options.length === 0) return
   const menu = document.createElement('div')
-  menu.className = 'synapse-select-menu canvas-action-menu'
-  menu.id = `synapse-canvas-${kind}-menu`
+  menu.className = 'errata-select-menu canvas-action-menu'
+  menu.id = `errata-canvas-${kind}-menu`
   menu.setAttribute('role', 'menu')
   menu.setAttribute('aria-label', kind === 'zoom' ? '缩放与适配' : '更多画布操作')
   menu.innerHTML = options.map((option, index) => `<button type="button" role="menuitem" tabindex="-1" data-canvas-menu-item="${index}" ${option.disabled ? 'disabled' : ''}><span>${escapeHtml(option.label)}</span>${option.shortcut ? `<kbd>${escapeHtml(option.shortcut)}</kbd>` : ''}</button>`).join('')
@@ -1747,7 +1767,7 @@ document.addEventListener('keydown', event => {
 
 function settingsControls() {
   const select = (key, label, options) => styledSelect({
-    id: `synapse-pref-${key}`, label, value: preferences[key], attributes: `data-preference="${key}"`,
+    id: `errata-pref-${key}`, label, value: preferences[key], attributes: `data-preference="${key}"`,
     options: options.map(([value, label]) => ({ value, label })),
   })
   return `<div class="settings-row"><span><strong>滚轮操作</strong><small>卡片正文保持原生滚动；Ctrl / ⌘ + 滚轮缩放</small></span>${select('wheelBehavior', '滚轮操作', [['pan', '平移画布'], ['zoom', '直接缩放']])}</div>
@@ -1767,11 +1787,11 @@ function openSettings() {
   // focused settings inputs or the dialog's native open state.
   const dialog = document.createElement('dialog')
   dialog.className = 'settings-dialog'
-  dialog.setAttribute('aria-labelledby', 'synapse-settings-title')
-  dialog.innerHTML = `<header class="settings-head"><h2 id="synapse-settings-title">设置</h2><button type="button" data-settings-action="close" aria-label="关闭设置" title="关闭设置" autofocus>×</button></header>
+  dialog.setAttribute('aria-labelledby', 'errata-settings-title')
+  dialog.innerHTML = `<header class="settings-head"><h2 id="errata-settings-title">设置</h2><button type="button" data-settings-action="close" aria-label="关闭设置" title="关闭设置" autofocus>×</button></header>
     <div class="settings-body"><div data-settings-controls>${settingsControls()}</div>
     <section class="settings-phrases"><h3>快捷追问词</h3><p>最多 ${MAX_QUICK_PHRASES} 个，每个 ${MAX_QUICK_PHRASE_LENGTH} 字。编辑后即时保存。</p><div data-settings-phrases>${quickPhraseEditor({ sending: false }, { settings: true })}</div><p class="settings-error" role="status" aria-live="polite" hidden></p></section>
-    <section class="settings-about"><h3>关于知错 · TraceFix</h3><p data-plugin-info aria-live="polite">正在读取已加载版本…</p></section></div>
+    <section class="settings-about"><h3>关于知错 · Errata</h3><p data-plugin-info aria-live="polite">正在读取已加载版本…</p></section></div>
     <footer class="settings-foot"><span>仅保存在本机</span><button type="button" data-settings-action="reset" title="恢复操作偏好、外观和快捷词">恢复默认设置</button></footer>`
   const controller = new AbortController()
   const reportError = message => {
@@ -1853,7 +1873,7 @@ function openSettings() {
   document.body.append(dialog)
   dialog.showModal()
   const info = dialog.querySelector('[data-plugin-info]')
-  void api('/synapse/api/info', { signal: controller.signal }).then(data => {
+  void api('/errata/api/info', { signal: controller.signal }).then(data => {
     if (!info.isConnected) return
     info.textContent = typeof data.version === 'string'
       ? `已加载版本 ${data.version} · 构建 ${typeof data.build === 'string' ? data.build : '未标记'}`
@@ -1863,8 +1883,8 @@ function openSettings() {
   })
 }
 
-const SUPPORT_PROMPT_KEY = 'dsh-synapse:support-prompt:v1'
-const SUPPORT_REPOSITORY_URL = 'https://github.com/xiu35909-arch/tracefix'
+const SUPPORT_PROMPT_KEY = 'dsh-errata:support-prompt:v1'
+const SUPPORT_REPOSITORY_URL = 'https://github.com/xiu35909-arch/errata'
 let supportPromptHandled = false
 let supportPromptTimer = 0
 
@@ -1900,8 +1920,8 @@ function openSupportPrompt() {
   const previous = document.activeElement
   const dialog = document.createElement('dialog')
   dialog.className = 'settings-dialog support-dialog'
-  dialog.setAttribute('aria-labelledby', 'synapse-support-title')
-  dialog.setAttribute('aria-describedby', 'synapse-support-copy')
+  dialog.setAttribute('aria-labelledby', 'errata-support-title')
+  dialog.setAttribute('aria-describedby', 'errata-support-copy')
   dialog.innerHTML = `<button class="support-close" type="button" data-support-action="dismiss" aria-label="关闭支持提示" title="关闭">×</button>
     <div class="support-body">
       <svg class="support-mark" viewBox="0 0 120 64" aria-hidden="true">
@@ -1910,10 +1930,10 @@ function openSupportPrompt() {
         <circle class="support-mark-dot" cx="93" cy="50" r="5"/>
         <path class="support-mark-star" d="m96 4 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2-6.2 3.2 1.2-6.8-5-4.9 6.9-1Z"/>
       </svg>
-      <h2 id="synapse-support-title">欢迎使用知错 · TraceFix</h2>
-      <p class="support-copy" id="synapse-support-copy">让 Agent 的错误可见、可改、可复查。<span class="support-thanks">从会话地图查看推理和工具记录，标错后沉淀防错规则。</span></p>
+      <h2 id="errata-support-title">欢迎使用知错 · Errata</h2>
+      <p class="support-copy" id="errata-support-copy">让 Agent 的错误可见、可改、可复查。<span class="support-thanks">从会话地图查看推理和工具记录，标错后沉淀防错规则。</span></p>
       <div class="support-actions">
-        <a class="support-star" href="${SUPPORT_REPOSITORY_URL}" target="_blank" rel="noopener noreferrer" data-support-action="star" aria-label="查看 TraceFix 项目仓库（新窗口）">查看项目</a>
+        <a class="support-star" href="${SUPPORT_REPOSITORY_URL}" target="_blank" rel="noopener noreferrer" data-support-action="star" aria-label="查看 Errata 项目仓库（新窗口）">查看项目</a>
         <button class="support-skip" type="button" data-support-action="dismiss" autofocus>先体验</button>
       </div>
     </div>`
@@ -2006,7 +2026,7 @@ function ensureCanvasGraph(threads) {
   const allCards = conversationCards(threads)
   const scopedCards = scopedConversationCards(allCards, threads)
   const graph = conversationGraphView(scopedCards)
-  const index = new SynapseCache.RegionIndex()
+  const index = new ErrataCache.RegionIndex()
   const children = new Map()
   const byMessage = new Map()
   const latestByThread = new Map()
@@ -2248,7 +2268,7 @@ function canvasBottomControls() {
       <button type="button" data-action="focus-active" title="居中选中卡片或当前会话（F）" aria-label="定位选中卡片或当前会话"><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.5v2.6M8 11.9v2.6M1.5 8h2.6M11.9 8h2.6"/></svg></button>
       <span class="canvas-control-divider" aria-hidden="true"></span>
       <button type="button" data-action="zoom-out" aria-label="缩小" title="缩小（−）"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button>
-      <button type="button" data-morph-key="canvas-zoom-menu" data-canvas-menu="zoom" class="canvas-zoom-label" title="缩放与适配" aria-label="缩放 ${Math.round(state.zoom * 100)}%，打开缩放与适配菜单" aria-haspopup="menu" aria-controls="synapse-canvas-zoom-menu" aria-expanded="${activeCanvasMenu?.kind === 'zoom'}"><span data-canvas-zoom-value>${Math.round(state.zoom * 100)}%</span><svg class="canvas-menu-chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></button>
+      <button type="button" data-morph-key="canvas-zoom-menu" data-canvas-menu="zoom" class="canvas-zoom-label" title="缩放与适配" aria-label="缩放 ${Math.round(state.zoom * 100)}%，打开缩放与适配菜单" aria-haspopup="menu" aria-controls="errata-canvas-zoom-menu" aria-expanded="${activeCanvasMenu?.kind === 'zoom'}"><span data-canvas-zoom-value>${Math.round(state.zoom * 100)}%</span><svg class="canvas-menu-chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></button>
       <button type="button" data-action="zoom-in" aria-label="放大" title="放大（+）"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg></button>
     </div>
   </div>`
@@ -2280,7 +2300,7 @@ function renderCanvas() {
   const focusLabel = focusedThread === undefined ? '' : `<div class="canvas-focus-label" title="${escapeHtml(threadListTitle(focusedThread))}"><strong>聚焦：${escapeHtml(threadListTitle(focusedThread))}</strong><span>含派生分支</span></div>`
   const focusEmpty = focusedThread !== undefined && cards.length === 0 ? '<div class="canvas-focus-empty">该会话及其分支还没有可显示的对话。</div>' : ''
   const canvasTopControls = `<div class="canvas-controls canvas-top-controls" data-morph-key="canvas-top-controls">${canvasScopeControls(threads)}<button type="button" data-action="reviews">错误集</button>
-    <button type="button" class="canvas-more-button" data-morph-key="canvas-more-menu" data-canvas-menu="more" title="更多画布操作" aria-label="更多画布操作" aria-haspopup="menu" aria-controls="synapse-canvas-more-menu" aria-expanded="${activeCanvasMenu?.kind === 'more'}"><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="3" cy="8" r=".8"/><circle cx="8" cy="8" r=".8"/><circle cx="13" cy="8" r=".8"/></svg></button></div>`
+    <button type="button" class="canvas-more-button" data-morph-key="canvas-more-menu" data-canvas-menu="more" title="更多画布操作" aria-label="更多画布操作" aria-haspopup="menu" aria-controls="errata-canvas-more-menu" aria-expanded="${activeCanvasMenu?.kind === 'more'}"><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="3" cy="8" r=".8"/><circle cx="8" cy="8" r=".8"/><circle cx="13" cy="8" r=".8"/></svg></button></div>`
   return `<section class="canvas-view" data-morph-key="canvas">${canvasTopControls}<div class="canvas-viewport" tabindex="0" role="region" aria-label="会话地图，按问号查看快捷键"><div class="canvas-content" style="transform:translate(${state.canvasCamera.x}px, ${state.canvasCamera.y}px) scale(${state.zoom})"><svg class="connectors" data-morph-key="links:${escapeHtml(state.workspace?.id ?? '')}" data-region-layer></svg><div class="cards-layer" data-morph-key="cards:${escapeHtml(state.workspace?.id ?? '')}" data-region-layer></div></div></div>${focusLabel}${focusEmpty}<div class="region-status" role="status" hidden><i aria-hidden="true"></i><span></span><button type="button" data-action="retry-bodies" hidden>重试</button></div>${canvasBottomControls()}${inspector}</section>`
 }
 
@@ -2314,7 +2334,7 @@ function threadMessage(thread, message) {
   const body = message.pending && message.text === '' ? '<p class="message-streaming"><span class="streaming-dot"></span>正在回复</p>'
     : `${collapsible && !expanded ? `<p class="message-summary">${escapeHtml(processSummary(message.text))}</p>` : renderMarkdown(message.text, !message.pending)}${message.pending ? '<p class="message-streaming"><span class="streaming-dot"></span>正在回复</p>' : ''}${process === null ? '' : processGroups(process, messageId, { threadId: thread.id, sourceSeq: message.sourceSeq })}${bodyNotice(thread, message)}`
   const avatar = isUser ? '' : '<span class="message-avatar" aria-hidden="true"></span>'
-  return `<article class="message message-${message.kind}${message.pending ? ' message-pending' : ''}${collapsible ? ' message-collapsible' : ''}${expanded ? ' expanded' : ''}" data-message-seq="${Number.isInteger(message.sourceSeq) ? message.sourceSeq : ''}"><header>${avatar}<span class="message-role">${label}</span><time>${formatTime(message.at)}</time>${branch}${globalThis.SynapseReviews?.button(thread, message) ?? ''}${fold}</header><div class="message-body">${message.kind === 'assistant' ? reasoningRecords([message], messageId, thread.id) : ''}${body}</div></article>`
+  return `<article class="message message-${message.kind}${message.pending ? ' message-pending' : ''}${collapsible ? ' message-collapsible' : ''}${expanded ? ' expanded' : ''}" data-message-seq="${Number.isInteger(message.sourceSeq) ? message.sourceSeq : ''}"><header>${avatar}<span class="message-role">${label}</span><time>${formatTime(message.at)}</time>${branch}${globalThis.ErrataReviews?.button(thread, message) ?? ''}${fold}</header><div class="message-body">${message.kind === 'assistant' ? reasoningRecords([message], messageId, thread.id) : ''}${body}</div></article>`
 }
 
 /**
@@ -2346,7 +2366,7 @@ function processRecords(process, messageId, target = {}) {
       ? `<strong class="trace-field-label">错误信息</strong><pre class="process-error">${escapeHtml(entry.error.slice(0, 8192))}</pre>`
       : typeof entry.result === 'string' && entry.result !== '' ? `<strong class="trace-field-label">工具返回</strong><pre class="process-result">${escapeHtml(entry.result.slice(0, 8192))}</pre>` : ''
     const truncated = entry.truncated || ['arguments', 'result', 'error'].some(field => typeof entry[field] === 'string' && entry[field].length > 8192)
-    const review = entryExpanded && state_ !== 'pending' ? globalThis.SynapseReviews?.toolButton?.(target.threadId, entry.sourceSeq ?? target.sourceSeq, entry.callId, entry.name) ?? '' : ''
+    const review = entryExpanded && state_ !== 'pending' ? globalThis.ErrataReviews?.toolButton?.(target.threadId, entry.sourceSeq ?? target.sourceSeq, entry.callId, entry.name) ?? '' : ''
     return `<div class="process-entry${entryExpanded ? ' expanded' : ''}"><button class="process-entry-fold" data-action="toggle-message" data-message="${escapeHtml(entryKey)}"><span class="process-entry-name">${escapeHtml(entry.name)}</span><span class="process-status${statusClass}">${status}</span></button>${entryExpanded ? `<div class="process-entry-body">${argumentsHtml}${outcomeHtml}${truncated ? '<p class="body-notice">工具内容已截断，请在 DSH 中查看完整记录。</p>' : ''}${review}</div>` : ''}</div>`
   }).join('') : ''
   const title = target.label ?? '过程记录'
@@ -2356,7 +2376,7 @@ function processRecords(process, messageId, target = {}) {
 function processGroups(process, messageId, target) {
   const groups = { external: [], local: [], unknown: [], internal: [] }
   const labels = { external: '外部连接工具', local: '本地文件与代码执行', unknown: '其他工具（类型待识别）', internal: '内部交互与编排（非外部工具）' }
-  for (const entry of process) groups[globalThis.SynapseReviews?.toolKind?.(entry.name)?.group ?? 'unknown'].push(entry)
+  for (const entry of process) groups[globalThis.ErrataReviews?.toolKind?.(entry.name)?.group ?? 'unknown'].push(entry)
   return Object.entries(groups).filter(([, entries]) => entries.length).map(([kind, entries]) => processRecords(entries, `${messageId}:${kind}`, { ...target, kind, label: labels[kind] })).join('')
 }
 
@@ -2413,7 +2433,7 @@ function inspectorTrace(messages, card, process, expanded = false) {
   const beforeAnswer = messages.filter(message => message.kind === 'assistant' && !message.pending && message.sourceSeq !== card.answer?.sourceSeq && typeof message.text === 'string' && message.text.trim())
   const notes = beforeAnswer.slice(0, 12)
   const groups = { external: [], local: [], unknown: [], internal: [] }
-  for (const entry of process) groups[globalThis.SynapseReviews?.toolKind?.(entry.name)?.group ?? 'unknown'].push(entry.name)
+  for (const entry of process) groups[globalThis.ErrataReviews?.toolKind?.(entry.name)?.group ?? 'unknown'].push(entry.name)
   const recordedTools = new Set(messages.flatMap((message, m) => (message.process ?? []).map((entry, i) => entry.callId ? `id:${entry.callId}` : `legacy:${m}:${i}`))).size
   const partial = beforeAnswer.length > notes.length || messages.some(message => message.truncated || message.processTruncated || message.process?.length > 12) || recordedTools > process.length
   const toolSummary = groups.external.length ? `当前可见外部连接调用 ${groups.external.length} 次：${groups.external.join('、')}` : partial ? '当前可读取的记录中未发现已识别的外部连接，部分过程尚未显示。' : '本轮未记录已识别的联网、API 或 MCP 工具调用。'
@@ -2436,7 +2456,7 @@ function reasoningRecords(messages, messageId, threadId) {
   const expanded = state.expandedMessageIds.has(key)
   const notice = unread ? unavailable ? '部分原始记录暂不可读，请重试加载或在 DSH 中查看。' : '部分推理记录尚未加载；较长会话请在“详情”中逐页查看。' : ''
   const entries = expanded ? visible.map(message => {
-    const translated = globalThis.SynapseReviews?.reasoningView?.(threadId, message)
+    const translated = globalThis.ErrataReviews?.reasoningView?.(threadId, message)
     const content = translated?.html ?? `<pre>${escapeHtml(message.reasoning)}</pre>`
     const review = translated?.canReview !== false && Number.isSafeInteger(message.sourceSeq) && !message.pending ? `<button type="button" class="trace-review-tool" data-action="review-message" data-thread="${escapeHtml(threadId)}" data-seq="${message.sourceSeq}" data-source-part="reasoning">标错此推理</button>` : ''
     return `<article class="reasoning-entry"><small>记录 #${message.sourceSeq}</small>${content}${message.reasoningTruncated ? '<p class="body-notice">推理文本较长，当前为节选，请在 DSH 中核对完整记录。</p>' : ''}${review}</article>`
@@ -2456,7 +2476,7 @@ function renderCardInspector(card) {
     : `<article class="card-inspector-answer">${renderMarkdown(card.answer.text, !card.answer.pending)}${card.answer.pending ? '<p class="card-inspector-pending">正在回复</p>' : ''}</article>`
   const error = card.error === null ? '' : `<section class="card-inspector-error" role="alert"><strong>本轮未完成</strong><p>${escapeHtml(card.error.text)}</p></section>`
   const processRecordsHtml = process.length === 0 ? '' : processGroups(process, `${thread.id}:${card.id}:inspector`, { threadId: thread.id })
-  const externalCount = process.filter(entry => globalThis.SynapseReviews?.toolKind?.(entry.name)?.group === 'external').length
+  const externalCount = process.filter(entry => globalThis.ErrataReviews?.toolKind?.(entry.name)?.group === 'external').length
   const trace = inspectorTrace(messages, card, process, state.expandedMessageIds.has(`${card.id}:public-notes`))
   const reasoning = reasoningRecords(messages, `${card.id}:inspector`, thread.id)
   const continueAction = card.canContinue === true ? `<button type="button" data-action="open-continue" data-thread="${thread.id}" data-card="${escapeHtml(card.id)}"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3.5 2.5v-2.5h-1.5Z"/><path d="M8 5.5v3M6.5 7h3"/></svg>继续追问</button>` : ''
@@ -2465,7 +2485,7 @@ function renderCardInspector(card) {
     : ''
   const openDshAction = `<button class="primary" type="button" data-action="open-dsh" data-thread="${thread.id}" data-seq="${Number.isInteger(card.answer?.sourceSeq) ? card.answer.sourceSeq : ''}"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M7 3.5H4.5A1.5 1.5 0 0 0 3 5v6.5A1.5 1.5 0 0 0 4.5 13H11a1.5 1.5 0 0 0 1.5-1.5V9"/><path d="M9.5 3.5h3v3M12.4 3.6 7.5 8.5"/></svg>在 DSH 中打开</button>`
   const notices = messages.map(message => bodyNotice(thread, message)).filter(Boolean)
-  return `<aside class="card-inspector${state.inspectorOpening ? ' is-opening' : ''}" aria-label="卡片详情" data-inspector-card="${escapeHtml(card.id)}"><header class="card-inspector-head"><div><div class="card-inspector-meta"><span>第 ${card.turnIndex + 1} 轮</span>${card.error === null ? '' : '<span class="card-inspector-error-status">失败</span>'}<span>外部连接 ${externalCount}</span></div><h2 title="${escapeHtml(card.question)}">${escapeHtml(card.question)}</h2></div><button class="card-inspector-close" type="button" data-action="close-card-inspector" aria-label="关闭卡片详情" title="关闭"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button></header><div class="card-inspector-scroll">${error}${answer}${trace}${reasoning}${processRecordsHtml}${notices[0] ?? ''}</div><footer class="card-inspector-actions">${continueAction}${branch}${globalThis.SynapseReviews?.button(thread, card.answer ?? card.error) ?? ''}${openDshAction}</footer></aside>`
+  return `<aside class="card-inspector${state.inspectorOpening ? ' is-opening' : ''}" aria-label="卡片详情" data-inspector-card="${escapeHtml(card.id)}"><header class="card-inspector-head"><div><div class="card-inspector-meta"><span>第 ${card.turnIndex + 1} 轮</span>${card.error === null ? '' : '<span class="card-inspector-error-status">失败</span>'}<span>外部连接 ${externalCount}</span></div><h2 title="${escapeHtml(card.question)}">${escapeHtml(card.question)}</h2></div><button class="card-inspector-close" type="button" data-action="close-card-inspector" aria-label="关闭卡片详情" title="关闭"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button></header><div class="card-inspector-scroll">${error}${answer}${trace}${reasoning}${processRecordsHtml}${notices[0] ?? ''}</div><footer class="card-inspector-actions">${continueAction}${branch}${globalThis.ErrataReviews?.button(thread, card.answer ?? card.error) ?? ''}${openDshAction}</footer></aside>`
 }
 
 function detailPage(thread) {
@@ -2553,11 +2573,11 @@ function render() {
   const selectedWorkspaceId = state.selectedDshWorkspaceId ?? workspace?.id
   const detailAvailable = currentThread() !== null
   const canvasTabs = `<nav class="canvas-tabs" aria-label="会话地图视图"><button class="${state.mode === 'canvas' ? 'active' : ''}" data-action="show-canvas">地图</button><button class="${state.mode === 'thread' ? 'active' : ''}" data-action="show-thread" data-thread="${state.activeId ?? ''}" ${detailAvailable ? '' : 'disabled'}>详情</button></nav>`
-  morphInto(app, `<main class="synapse-shell ${state.sidebarCollapsed ? 'sidebar-collapsed' : ''}">
+  morphInto(app, `<main class="errata-shell ${state.sidebarCollapsed ? 'sidebar-collapsed' : ''}">
     <aside class="sidebar">
-      <div class="sidebar-brand-row"><div class="brand" aria-label="知错 TraceFix"><svg class="brand-mark" aria-hidden="true" viewBox="0 0 32 32" fill="none"><path d="M9 10.5 16 7l7 3.5M9 10.5v8L16 22m0-15v15m7-11.5v8L16 22"/><circle cx="9" cy="10" r="2.5"/><circle cx="23" cy="10" r="2.5"/><circle cx="16" cy="23" r="2.5"/></svg><strong>TraceFix</strong></div>${state.hostToggleVisible ? '' : `<button class="sidebar-toggle" type="button" data-action="toggle-host-sidebar" aria-label="${state.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}" title="${state.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.25"/><path d="M6 2v12"/></svg></button>`}</div>
+      <div class="sidebar-brand-row"><div class="brand" aria-label="知错 Errata"><svg class="brand-mark" aria-hidden="true" viewBox="0 0 32 32" fill="none"><path d="M9 10.5 16 7l7 3.5M9 10.5v8L16 22m0-15v15m7-11.5v8L16 22"/><circle cx="9" cy="10" r="2.5"/><circle cx="23" cy="10" r="2.5"/><circle cx="16" cy="23" r="2.5"/></svg><strong>Errata</strong></div>${state.hostToggleVisible ? '' : `<button class="sidebar-toggle" type="button" data-action="toggle-host-sidebar" aria-label="${state.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}" title="${state.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.25"/><path d="M6 2v12"/></svg></button>`}</div>
       <button class="new-workspace" type="button" data-action="create-session" ${state.draft !== null ? 'disabled' : ''}><svg class="new-session-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v6.5M4.75 8h6.5"/></svg><span>新会话</span></button>
-      <div class="workspace-label"><span>工作区</span><span class="workspace-select"><svg class="workspace-folder-icon" aria-hidden="true" viewBox="0 0 16 16"><path d="M2.5 4.75h3l1.2 1.5h6.8v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z"/></svg>${styledSelect({ id: 'synapse-workspace-select', label: '选择工作区', value: selectedWorkspaceId, disabled: state.draft !== null, attributes: 'data-action="select-workspace"', options: choices.map(item => ({ value: item.id, label: item.title, title: item.path ?? item.title })) })}</span></div>
+      <div class="workspace-label"><span>工作区</span><span class="workspace-select"><svg class="workspace-folder-icon" aria-hidden="true" viewBox="0 0 16 16"><path d="M2.5 4.75h3l1.2 1.5h6.8v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z"/></svg>${styledSelect({ id: 'errata-workspace-select', label: '选择工作区', value: selectedWorkspaceId, disabled: state.draft !== null, attributes: 'data-action="select-workspace"', options: choices.map(item => ({ value: item.id, label: item.title, title: item.path ?? item.title })) })}</span></div>
       <div class="sidebar-heading"><span>会话</span></div>
       <nav class="thread-tree">${threads.map(thread => `<button class="tree-row ${thread.id === state.activeId ? 'active' : ''}" data-action="select-thread" data-thread="${thread.id}" style="--thread-color:#374151"><span class="tree-dot"></span><span>${escapeHtml(threadListTitle(thread))}</span>${thread.parentId === null ? '' : '<i>分支</i>'}</button>`).join('') || '<p class="tree-empty">暂未同步会话</p>'}</nav>
       <footer class="sidebar-footer">${settingsButton()}</footer>
@@ -3224,7 +3244,7 @@ function openShortcutHelp() {
   const previous = document.activeElement
   const dialog = document.createElement('dialog')
   dialog.className = 'settings-dialog shortcut-dialog'
-  dialog.setAttribute('aria-labelledby', 'synapse-shortcuts-title')
+  dialog.setAttribute('aria-labelledby', 'errata-shortcuts-title')
   const rows = [
     ['V / H', '选择阅读 / 持续平移模式'],
     ['Space + 左键拖动', '临时平移画布'],
@@ -3239,7 +3259,7 @@ function openShortcutHelp() {
     ['Ctrl / ⌘ + Enter', '发送消息（默认 Enter 换行）'],
     ['?', '打开此快捷键帮助'],
   ]
-  dialog.innerHTML = `<header class="settings-head"><h2 id="synapse-shortcuts-title">操作与快捷键</h2><button type="button" aria-label="关闭快捷键帮助" autofocus>×</button></header><div class="settings-body"><table class="shortcut-table"><tbody>${rows.map(([keys, label]) => `<tr><th scope="row"><kbd>${escapeHtml(keys)}</kbd></th><td>${escapeHtml(label)}</td></tr>`).join('')}</tbody></table><p>地图快捷键仅在地图获得焦点时生效。正文可拖选文字、双击选词；单击卡片打开阅读面板。滚轮和发送方式可在设置中调整。离开地图请点击顶部「对话」。</p></div>`
+  dialog.innerHTML = `<header class="settings-head"><h2 id="errata-shortcuts-title">操作与快捷键</h2><button type="button" aria-label="关闭快捷键帮助" autofocus>×</button></header><div class="settings-body"><table class="shortcut-table"><tbody>${rows.map(([keys, label]) => `<tr><th scope="row"><kbd>${escapeHtml(keys)}</kbd></th><td>${escapeHtml(label)}</td></tr>`).join('')}</tbody></table><p>地图快捷键仅在地图获得焦点时生效。正文可拖选文字、双击选词；单击卡片打开阅读面板。滚轮和发送方式可在设置中调整。离开地图请点击顶部「对话」。</p></div>`
   dialog.querySelector('button').addEventListener('click', () => dialog.close())
   dialog.addEventListener('close', () => {
     dialog.remove()
@@ -3509,10 +3529,10 @@ app.addEventListener('click', async event => {
     render()
     void loadThreadHistory(thread)
     // Bidirectional current-session sync: switch DSH's current session
-    // without closing the map; the client confirms via synapse:current-session.
+    // without closing the map; the client confirms via errata:current-session.
     if (thread.dshSessionId !== null) {
       if (thread.dshSessionId !== state.currentDsh?.id) state.mapCardSessionSwitches.add(thread.dshSessionId)
-      post('synapse:activate-session', { sessionId: thread.dshSessionId })
+      post('errata:activate-session', { sessionId: thread.dshSessionId })
     }
     return
   }
@@ -3546,14 +3566,14 @@ app.addEventListener('click', async event => {
         render()
       }
     }
-    if (button.dataset.action === 'reviews') { await globalThis.SynapseReviews?.open(); return }
-    if (button.dataset.action === 'reasoning-zh') { await globalThis.SynapseReviews?.translateReasoning(button.dataset.thread, Number(button.dataset.seq)); return }
-    if (button.dataset.action === 'reasoning-original' || button.dataset.action === 'reasoning-translation') { globalThis.SynapseReviews?.toggleReasoningChinese(button.dataset.thread, Number(button.dataset.seq), button.dataset.action === 'reasoning-translation'); return }
+    if (button.dataset.action === 'reviews') { await globalThis.ErrataReviews?.open(); return }
+    if (button.dataset.action === 'reasoning-zh') { await globalThis.ErrataReviews?.translateReasoning(button.dataset.thread, Number(button.dataset.seq)); return }
+    if (button.dataset.action === 'reasoning-original' || button.dataset.action === 'reasoning-translation') { globalThis.ErrataReviews?.toggleReasoningChinese(button.dataset.thread, Number(button.dataset.seq), button.dataset.action === 'reasoning-translation'); return }
     if (button.dataset.action === 'review-message') {
-      await globalThis.SynapseReviews?.open(button.dataset.thread, Number(button.dataset.seq), window.getSelection()?.toString() ?? '', button.dataset.callId, button.dataset.sourcePart)
+      await globalThis.ErrataReviews?.open(button.dataset.thread, Number(button.dataset.seq), window.getSelection()?.toString() ?? '', button.dataset.callId, button.dataset.sourcePart)
       return
     }
-    if (button.dataset.action === 'close') post('synapse:close')
+    if (button.dataset.action === 'close') post('errata:close')
     if (button.dataset.action === 'close-card-inspector') { closeCardInspector(); return }
     if (button.dataset.action === 'retry-bodies') {
       bodyLoader.retry()
@@ -3561,9 +3581,9 @@ app.addEventListener('click', async event => {
       updateRegionStatus()
       return
     }
-    if (button.dataset.action === 'toggle-host-sidebar') { post('synapse:toggle-host-sidebar'); return }
+    if (button.dataset.action === 'toggle-host-sidebar') { post('errata:toggle-host-sidebar'); return }
     if (button.dataset.action === 'create-session') openNewSession()
-    if (button.dataset.action === 'open-current' && state.currentDsh !== null) post('synapse:open-session', { sessionId: state.currentDsh.id })
+    if (button.dataset.action === 'open-current' && state.currentDsh !== null) post('errata:open-session', { sessionId: state.currentDsh.id })
     if (button.dataset.action === 'select-thread' && thread !== undefined) {
       if (state.focusedThreadId !== null && state.draft !== null) return setError('请先完成或取消正在编辑的追问或分支')
       state.mapCardSessionSwitches.clear()
@@ -3581,10 +3601,10 @@ app.addEventListener('click', async event => {
       queueActiveCardFocus()
       void loadThreadHistory(thread)
       // Bidirectional current-session sync: switch DSH's current session
-      // without closing the map; the client confirms via synapse:current-session.
+      // without closing the map; the client confirms via errata:current-session.
       if (thread.dshSessionId !== null) {
         if (thread.dshSessionId !== state.currentDsh?.id) state.mapCardSessionSwitches.add(thread.dshSessionId)
-        post('synapse:activate-session', { sessionId: thread.dshSessionId })
+        post('errata:activate-session', { sessionId: thread.dshSessionId })
       }
     }
     if (button.dataset.action === 'detail-prev' && thread !== undefined) changeDetailPage(thread, -1)
@@ -3621,7 +3641,7 @@ app.addEventListener('click', async event => {
     }
     if (button.dataset.action === 'cancel-draft') { state.draft = null; state.quickPhraseEditorOpen = false; render() }
     if (button.dataset.action === 'toggle-message' && button.dataset.message !== undefined) { state.expandedMessageIds.has(button.dataset.message) ? state.expandedMessageIds.delete(button.dataset.message) : state.expandedMessageIds.add(button.dataset.message); renderPreservingDetailScroll() }
-    if (button.dataset.action === 'open-dsh' && thread?.dshSessionId !== null) post('synapse:open-session', { sessionId: thread.dshSessionId, seq: Number.isInteger(Number(button.dataset.seq)) ? Number(button.dataset.seq) : undefined })
+    if (button.dataset.action === 'open-dsh' && thread?.dshSessionId !== null) post('errata:open-session', { sessionId: thread.dshSessionId, seq: Number.isInteger(Number(button.dataset.seq)) ? Number(button.dataset.seq) : undefined })
     if (button.dataset.action === 'archive-thread' && thread !== undefined) await archiveThread(thread)
     if (button.dataset.action === 'focus-thread' || button.dataset.action === 'show-workspace') {
       if (state.draft !== null) return setError('请先完成或取消正在编辑的追问或分支')
@@ -3653,7 +3673,7 @@ app.addEventListener('change', event => {
         .filter(thread => thread.dshSessionId !== null)
         .sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')))[0]
       const sessionId = latest?.dshSessionId ?? choice.sessionIds[0]
-      if (sessionId !== undefined) post('synapse:activate-session', { sessionId })
+      if (sessionId !== undefined) post('errata:activate-session', { sessionId })
     }).catch(setError)
   } else if (choice !== undefined) { state.selectedDshWorkspaceId = null; void openWorkspace(choice.id).catch(setError) }
 })
@@ -3672,20 +3692,20 @@ app.addEventListener('submit', event => {
 })
 
 window.addEventListener('message', event => {
-  if (event.origin !== window.location.origin || event.data?.source !== 'dsh-synapse') return
+  if (event.origin !== window.location.origin || event.data?.source !== 'dsh-errata') return
   const data = event.data
-  if (data.type === 'synapse:escape') handleMapEscape()
-  if (data.type === 'synapse:host-sidebar') {
+  if (data.type === 'errata:escape') handleMapEscape()
+  if (data.type === 'errata:host-sidebar') {
     const next = data.collapsed === true
     if (state.sidebarCollapsed !== next) { state.sidebarCollapsed = next; render() }
     return
   }
-  if (data.type === 'synapse:host-chrome') {
+  if (data.type === 'errata:host-chrome') {
     const visible = data.hostToggleVisible !== false
     if (state.hostToggleVisible !== visible) { state.hostToggleVisible = visible; render() }
     return
   }
-  if (data.type === 'synapse:map-opened') {
+  if (data.type === 'errata:map-opened') {
     state.mapVisible = true
     // Do NOT reset the camera here: toggling dialog<->map for the same
     // session must keep the user's viewport. A fresh canvas (canvasView
@@ -3694,15 +3714,15 @@ window.addEventListener('message', event => {
     state.mode = 'canvas'
     render()
     document.querySelector('.canvas-viewport')?.focus({ preventScroll: true })
-    window.requestAnimationFrame(() => { post('synapse:map-ready'); queueFirstUseSupportPrompt() })
+    window.requestAnimationFrame(() => { post('errata:map-ready'); queueFirstUseSupportPrompt() })
   }
-  if (data.type === 'synapse:map-closed') pauseMapBodies()
-  if (data.type === 'synapse:map-visible') { state.mapVisible = true; render(); queueFirstUseSupportPrompt() }
-  if (data.type === 'synapse:theme') {
+  if (data.type === 'errata:map-closed') pauseMapBodies()
+  if (data.type === 'errata:map-visible') { state.mapVisible = true; render(); queueFirstUseSupportPrompt() }
+  if (data.type === 'errata:theme') {
     hostTheme = data.dark === true ? 'dark' : 'light'
     applyPreferences()
   }
-  if (data.type === 'synapse:workspaces') {
+  if (data.type === 'errata:workspaces') {
     const nextWorkspaces = Array.isArray(data.workspaces) ? data.workspaces.filter(workspace => typeof workspace?.id === 'string' && typeof workspace.title === 'string' && Array.isArray(workspace.sessionIds)) : []
     // DSH owns the archive set; mirror it so an archived session stops drawing
     // cards here too (issue #21 / #19).
@@ -3722,7 +3742,7 @@ window.addEventListener('message', event => {
     else if (state.selectedDshWorkspaceId !== null) void openDshWorkspace(state.selectedDshWorkspaceId).catch(setError)
     else if (canReplaceView()) render()
   }
-  if (data.type === 'synapse:current-session') {
+  if (data.type === 'errata:current-session') {
     const previousId = state.currentDsh?.id
     const previousSignature = sessionSignature(state.currentDsh)
     state.currentDsh = data.session
@@ -3760,7 +3780,7 @@ window.addEventListener('message', event => {
     // full rebuild behind every click.
     else if (previousSignature !== nextSignature && canReplaceView()) render()
   }
-  if (data.type === 'synapse:live-reply' && typeof data.sessionId === 'string') {
+  if (data.type === 'errata:live-reply' && typeof data.sessionId === 'string') {
     const thread = state.workspace?.threads.find(item => item.dshSessionId === data.sessionId)
     if (thread !== undefined) {
       if (data.running === true && state.mapVisible && !document.hidden) {
@@ -3778,22 +3798,22 @@ window.addEventListener('message', event => {
       }
     }
   }
-  if (data.type === 'synapse:forked-session' || data.type === 'synapse:created-session' || data.type === 'synapse:message-sent') settleRpc(data.requestId, data.session ?? data)
-  if (data.type === 'synapse:archived-session') settleRpc(data.requestId, data)
-  if (data.type === 'synapse:bridge-error') { settleRpc(data.requestId, undefined, new Error(data.message)); if (data.requestId === undefined) setError(data.message) }
+  if (data.type === 'errata:forked-session' || data.type === 'errata:created-session' || data.type === 'errata:message-sent') settleRpc(data.requestId, data.session ?? data)
+  if (data.type === 'errata:archived-session') settleRpc(data.requestId, data)
+  if (data.type === 'errata:bridge-error') { settleRpc(data.requestId, undefined, new Error(data.message)); if (data.requestId === undefined) setError(data.message) }
 })
 
-globalThis.SynapseReviews?.mount({
+globalThis.ErrataReviews?.mount({
   api, rpc: dshRpc,
   repaint: () => { if (state.mapVisible && !document.hidden) render() },
   context: () => ({ workspaceId: state.summaries.find(item => item.cwd === state.workspace?.cwd)?.id ?? (state.workspace?.id?.startsWith('dsh:') ? undefined : state.workspace?.id), dshWorkspaceId: state.selectedDshWorkspaceId, cwd: state.workspace?.cwd ?? state.currentDsh?.cwd }),
-  openSession: sessionId => post('synapse:open-session', { sessionId }),
+  openSession: sessionId => post('errata:open-session', { sessionId }),
   refresh: () => { void refreshProjection().catch(setError) },
 })
-post('synapse:request-current')
+post('errata:request-current')
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { clearViewCaches(); state.liveReplies.clear(); hideSelectionFollowup(); releaseRenderedBodies() }
-  else if (state.mapVisible) { post('synapse:request-current'); render(); queueFirstUseSupportPrompt() }
+  else if (state.mapVisible) { post('errata:request-current'); render(); queueFirstUseSupportPrompt() }
 })
 window.addEventListener('pagehide', pauseMapBodies)
 window.addEventListener('pageshow', event => {

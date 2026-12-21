@@ -9,7 +9,7 @@ import { apply, WorkspaceStore } from '../index.js'
 import { BODY_LIMITS, LOG_LIMITS } from '../session-bodies.js'
 
 async function fixture(t, { tools = false } = {}) {
-  const directory = await mkdtemp(join(tmpdir(), 'synapse-body-api-'))
+  const directory = await mkdtemp(join(tmpdir(), 'errata-body-api-'))
   const dataFile = join(directory, 'state.json')
   const events = Array.from({ length: 60 }, (_, seq) => seq % 2
     ? { seq, time: seq, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: `回答${seq}` }] } } }
@@ -31,11 +31,11 @@ async function fixture(t, { tools = false } = {}) {
   apply({
     logger: { warn() {}, error(error) { errors.push(error) } },
     sessions: { list: () => sessions }, effect: fn => fn(),
-    webServer: { register(route) { if (route.path === '/synapse/api') handler = route.handler; return () => {} } },
+    webServer: { register(route) { if (route.path === '/errata/api') handler = route.handler; return () => {} } },
   }, { dataFile, sessionsDir: directory, autoProjection: false })
   async function request(query = '', host = 'localhost') {
     const req = Readable.from([])
-    Object.assign(req, { method: 'GET', headers: { host }, url: `/synapse/api/threads/${thread.id}/full${query ? `?${query}` : ''}` })
+    Object.assign(req, { method: 'GET', headers: { host }, url: `/errata/api/threads/${thread.id}/full${query ? `?${query}` : ''}` })
     let status, body, raw
     await handler(req, { writeHead(code) { status = code }, end(value) { raw = value; body = JSON.parse(value) } })
     return { status, body, bytes: Buffer.byteLength(raw) }

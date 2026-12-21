@@ -102,7 +102,7 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
     snippet('function pruneWorkspaceCaches(', 'function pauseMapBodies('),
     snippet('function hydrateBodies()', 'function refreshLoadedBodies('),
     snippet("app.addEventListener('click', async event =>", "app.addEventListener('change', event =>"),
-    snippet("window.addEventListener('message', event =>", "post('synapse:request-current')"),
+    snippet("window.addEventListener('message', event =>", "post('errata:request-current')"),
     `let cacheWorkspaceId = 'workspace-a'; let cacheThreadIds = new Set(state.workspace.threads.map(thread => thread.id));`,
     `function finishCanvasRender() { ${snippet('  if (state.canvasNeedsCenter) {', '  for (const [cardId, scrollTop]')} }`,
   ].join('\n'), context)
@@ -115,7 +115,7 @@ function harness(threads = [thread('other'), thread('root'), thread('child', 'ro
     click: (action, fields = {}) => appListeners.get('click')({ target: new HTMLElement({ action, ...fields }), detail: 1 }),
     clickCard: card => appListeners.get('click')({ target: new HTMLElement({ thread: card.dshThreadId, cardId: card.id }), detail: 1 }),
     async navigate(sessionId, fields = {}) {
-      hostListeners.get('message')({ origin: 'http://local', data: { source: 'dsh-synapse', type: 'synapse:current-session', session: { id: sessionId, ...fields } } })
+      hostListeners.get('message')({ origin: 'http://local', data: { source: 'dsh-errata', type: 'errata:current-session', session: { id: sessionId, ...fields } } })
       await Promise.resolve()
     },
   }
@@ -200,7 +200,7 @@ test('canvas branch clicks activate DSH and open the inspector while keeping the
   assert.equal(h.state.activeId, 'child')
   assert.equal(h.state.inspectorCardId, card.id)
   assert.equal(h.state.focusedThreadId, 'root')
-  assert.deepEqual(h.posts.at(-1), { type: 'synapse:activate-session', sessionId: 'session-child' })
+  assert.deepEqual(h.posts.at(-1), { type: 'errata:activate-session', sessionId: 'session-child' })
   await h.navigate('session-child')
   assert.equal(h.state.focusedThreadId, 'root')
   assert.equal(h.state.selectedCardId, card.id)

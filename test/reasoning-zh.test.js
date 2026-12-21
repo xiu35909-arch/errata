@@ -10,7 +10,7 @@ const source = { workspaceId: 'w', threadId: 't', sessionId: 's', sourceSeq: 3, 
 const answer = { summary: '模型把 1400 视作人均预算，但并不确定。', translation: '我假设 1400 是每人的预算，但我不确定。' }
 
 async function fixture(t, chunks) {
-  const directory = await mkdtemp(join(tmpdir(), 'synapse-reasoning-zh-'))
+  const directory = await mkdtemp(join(tmpdir(), 'errata-reasoning-zh-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const store = new ReviewStore(join(directory, 'reviews.json'))
   const events = [{ seq: 3, type: 'assistant/message', data: { message: { source: { kind: 'model', provider: 'native', model: 'original-model' } } } }]
