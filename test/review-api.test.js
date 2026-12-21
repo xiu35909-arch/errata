@@ -210,3 +210,30 @@ test('closed session logs yield retest results instead of staying pending', asyn
   const failed = await f.request(path)
   assert.equal(failed.status, 409)
 })
+
+test('import restores exported records as drafts, skips duplicates and is not active until confirmed', async t => {
+  const f = await fixture(t)
+  const exported = [
+    { id: 'foreign-1', quote: '合计 9800', issue: '预算错误', reason: '总预算', expected: '不超预算', prevention: '核验总额', category: 'requirement', scope: 'session', status: 'confirmed', enabled: true, revision: 3, checks: [{ verdict: 'passed', ruleRevision: 3 }], runs: [{ id: 'r' }], threadId: 'missing-thread', sessionId: 'missing-session', sourceSeq: 3, question: '总预算 1400', original: '人均 1400，合计 9800' },
+    { quote: '合计 9800', issue: '预算错误', reason: '总预算', expected: '不超预算', prevention: '核验总额', category: 'requirement', scope: 'session' },
+  ]
+  const imported = await f.request('/import', 'POST', { workspaceId: f.workspace.id, reviews: exported })
+  assert.equal(imported.status, 200)
+  assert.equal(imported.body.imported, 1)
+  assert.equal(imported.body.skipped, 1)
+  const item = (await f.request(`?workspaceId=${f.workspace.id}`)).body.reviews.find(entry => entry.imported)
+  assert.equal(item.status, 'draft')
+  assert.equal(item.enabled, false)
+  assert.equal(item.revision, 1)
+  assert.deepEqual(item.checks, [])
+  assert.deepEqual(item.runs, [])
+  assert.equal(item.prevention, '核验总额')
+  const again = await f.request('/import', 'POST', { workspaceId: f.workspace.id, reviews: exported })
+  assert.equal(again.body.imported, 0)
+  assert.equal(again.body.skipped, 2)
+  assert.equal((await f.request('/import', 'POST', { workspaceId: f.workspace.id, reviews: 'nope' })).status, 400)
+  assert.equal((await f.request('/import', 'POST', { workspaceId: f.workspace.id, reviews: [{ category: 'requirement', scope: 'session', issue: '缺原文' }] })).status, 400)
+  assert.equal((await f.request(`/rules?workspaceId=${f.workspace.id}&sessionId=missing-session`)).body.rules.length, 0)
+  assert.equal((await f.request(`/${item.id}`, 'PATCH', { revision: 1, status: 'confirmed', enabled: true })).status, 200)
+  assert.equal((await f.request(`/rules?workspaceId=${f.workspace.id}&sessionId=missing-session`)).body.rules.length, 1)
+})

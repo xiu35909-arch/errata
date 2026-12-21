@@ -75,3 +75,18 @@ test('cross-site and foreign-origin requests are rejected before reaching the AP
   assert.equal((await f.get('/errata/api/info', { host: 'box.lan:9999' })).status, 403)
   assert.equal((await f.get('/errata/api/info', { host: 'bare.lan:1234' })).status, 200)
 })
+
+test('api trust: default ports normalize under the origin scheme and bad entries fail load', async t => {
+  assert.equal(isTrustedApiRequest({ host: 'localhost:80', origin: 'http://localhost' }), true)
+  assert.equal(isTrustedApiRequest({ host: 'localhost:443', origin: 'https://localhost' }), true)
+  assert.equal(isTrustedApiRequest({ host: 'localhost:443', origin: 'http://localhost' }), false)
+  assert.equal(isTrustedApiRequest({ host: 'localhost:3080', origin: '' }), false)
+  assert.equal(isTrustedApiRequest({ host: 'localhost:3080', origin: 'dsh-app://app' }), false)
+
+  const directory = await mkdtemp(join(tmpdir(), 'errata-api-trust-bad-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  assert.throws(() => apply({
+    logger: { warn() {}, error() {} }, sessions: { list: () => [] }, effect: effect => effect(),
+    webServer: { register() { return () => {} } },
+  }, { dataFile: join(directory, 'state.json'), autoProjection: false, trustedHosts: ['http://bad host'] }), /invalid trustedHosts/)
+})

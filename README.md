@@ -32,6 +32,8 @@ Errata 是面向 DeepSeek Harness 的 Web 端人工质检插件。它把会话�
 <tr><td>🔁 一个不想再犯的错误</td><td>「告知模型并纠正」→「发起回归验证」→ 启用防错规则</td><td>纠正分支里的一次反馈、一次由你判定「通过 / 未通过 / 待核实」的复测，以及按「仅来源会话 / 当前工作区」生效的长期防错规则</td></tr>
 </table>
 
+画布上被标过错的回答会带上「质检 N」徽标（已确认但未通过复测的显示「待复测」），顶部可按「质检：有质检 / 待复测」筛选会话；错误集支持按关键词与状态搜索，并给出已确认、规则启用、复测通过、待复测的统计。
+
 ## 核心：质检闭环
 
 在原有会话地图上，Errata 加了一条可追溯的改进流程：每个错误先落回原文证据，由人确认原因，最后才变成规则：
@@ -158,12 +160,13 @@ macOS 找不到 `dsh` 命令时，最后一步换成：
 
 <table>
 <tr><th align="left" width="26%"><img src="docs/images/spacer.png" width="2000" height="1" align="left" alt="">文件</th><th align="left" width="48%">内容</th><th align="left" width="26%">谁写入</th></tr>
-<tr><td><code>&lt;dataFile&gt;.reviews.json</code></td><td>错误集、防错规则、版本与确认状态、每一轮运行记录与验证结论、工作区长期记忆开关、中文解读缓存（最近 100 条）</td><td>Errata</td></tr>
+<tr><td><code>&lt;dataFile&gt;.reviews.json</code></td><td>错误集、防错规则、版本与确认状态、每一轮运行记录与验证结论、工作区长期记忆开关</td><td>Errata</td></tr>
+<tr><td><code>&lt;dataFile&gt;.reviews.json.reasoning.json</code></td><td>推理中文解读缓存（最近 100 条）。0.5.x 写在错误集文件里的旧缓存会在下次保存时自动迁移</td><td>Errata</td></tr>
 <tr><td><code>$DSH_HOME/errata/workspaces.json</code></td><td>画布组织状态：工作区映射、卡片布局、分支锚点。删掉它只重置画布，不删会话</td><td>Errata（会话地图）</td></tr>
 <tr><td>DSH 会话日志</td><td>会话、追问、分支、模型与工具执行的记录</td><td>DSH 原生；Errata 只读，纠正与复测通过原生接口创建新分支或会话</td></tr>
 </table>
 
-错误集支持 JSON 导出，包含原文片段和模型结果，分享前请核对其中的业务信息。长期规则默认关闭，最多同时带入 10 条、总长不超过 16000 字，超限会提示精简，不会静默丢弃。
+错误集支持 JSON 导出与导入（`errata-errors.json`）：导入的记录一律回到「待确认」且规则不启用，重复记录自动跳过。导出包含原文片段和模型结果，分享前请核对其中的业务信息。长期规则默认关闭，最多同时带入 10 条、总长不超过 16000 字，超限会提示精简，不会静默丢弃。
 
 ---
 
@@ -237,7 +240,7 @@ dsh plugin --profile desktop add "link:$(pwd)"
 <tr><td><a href="support-prompt-preview.html">support-prompt-preview.html</a></td><td>首次使用支持提示的静态预览页（开发用）</td></tr>
 <tr><td><a href="CHANGELOG.md">CHANGELOG.md</a></td><td>版本更新记录（0.6.0 改名为 Errata 的变更与迁移要点）</td></tr>
 <tr><td><a href="docs/">docs/</a></td><td>人工质检指南、架构与数据边界、开发说明、中文与英文指南</td></tr>
-<tr><td><a href="test/">test/</a></td><td>292 项自动测试，以及可选的本机 DSH 原生接口检查与浏览器验收脚本</td></tr>
+<tr><td><a href="test/">test/</a></td><td>297 项自动测试，以及可选的本机 DSH 原生接口检查与浏览器验收脚本</td></tr>
 <tr><td><a href=".github/workflows/">.github/workflows/</a></td><td>CI：<code>main-tests.yml</code>（推送到 main）与 <code>pr-tests.yml</code>（Pull Request）运行构建与全部测试</td></tr>
 </table>
 
@@ -245,7 +248,7 @@ dsh plugin --profile desktop add "link:$(pwd)"
 
 ```sh
 npm run build                  # 语法检查：node --check 覆盖 index.js、client.js、app.js、reviews.js 等 10 个模块
-npm test                       # 292 项自动测试（node --test test/*.test.js）
+npm test                       # 297 项自动测试（node --test test/*.test.js）
 
 node test/review-browser.mjs   # 可选：浏览器验收，需要 Playwright 和 Chromium；模型结果均为明确标记的测试数据
                                # 可用 PLAYWRIGHT_MODULE、CHROME_PATH、REVIEW_ARTIFACTS 指定模块、Chrome 与截图目录

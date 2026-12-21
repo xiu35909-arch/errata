@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
@@ -29,29 +29,55 @@ function fields(input) {
 // Reviews never write to the workspace graph or DSH session logs. Like the
 // workspace store, this file belongs to one DSH host process.
 export class ReviewStore {
-  constructor(file) { this.file = file; this.serial = Promise.resolve() }
+  constructor(file) {
+    this.file = file
+    // The Chinese reading cache lives in its own file so ordinary review edits
+    // no longer rewrite up to 100 cached translations on every save.
+    this.reasoningFile = `${file}.reasoning.json`
+    this.serial = Promise.resolve()
+    this.cache = null
+    this.reasoningCache = null
+  }
 
+  /** Parse the review file, reusing the last parse while the file is unchanged. */
   async read() {
     try {
+      const info = await stat(this.file)
+      if (this.cache !== null && this.cache.mtimeMs === info.mtimeMs && this.cache.size === info.size) return this.cache.data
       const data = JSON.parse(await readFile(this.file, 'utf8'))
       if (data.version !== 1 || !Array.isArray(data.reviews)) throw new Error('格式不正确')
+      this.cache = { mtimeMs: info.mtimeMs, size: info.size, data }
       return data
     } catch (error) {
-      if (error.code === 'ENOENT') return { version: 1, reviews: [] }
+      if (error.code === 'ENOENT') { this.cache = null; return { version: 1, reviews: [] } }
       throw new ReviewError(`错误集读取失败，未覆盖原文件：${error.message}`, 500)
     }
   }
 
+  async write(data) {
+    await mkdir(dirname(this.file), { recursive: true })
+    const temporary = `${this.file}.${randomUUID()}.tmp`
+    try {
+      await writeFile(temporary, JSON.stringify(data, null, 2), { mode: 0o600, flag: 'wx' })
+      await rename(temporary, this.file)
+    } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error }) }
+    try {
+      const info = await stat(this.file)
+      this.cache = { mtimeMs: info.mtimeMs, size: info.size, data }
+    } catch { this.cache = null }
+  }
+
   mutate(operation) {
     const run = this.serial.then(async () => {
-      const data = await this.read()
+      // Work on a clone so the shared read cache is never mutated in place.
+      const data = structuredClone(await this.read())
+      // 0.5.x kept the Chinese reading cache inside the review file; move it
+      // to its own file on the first write.
+      const legacyReasoning = Array.isArray(data.reasoningChinese) ? data.reasoningChinese : []
+      delete data.reasoningChinese
+      if (legacyReasoning.length > 0) await this.adoptLegacyReasoning(legacyReasoning)
       const result = operation(data)
-      await mkdir(dirname(this.file), { recursive: true })
-      const temporary = `${this.file}.${randomUUID()}.tmp`
-      try {
-        await writeFile(temporary, JSON.stringify(data, null, 2), { mode: 0o600, flag: 'wx' })
-        await rename(temporary, this.file)
-      } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error }) }
+      await this.write(data)
       return structuredClone(result)
     })
     this.serial = run.catch(() => {})
@@ -87,15 +113,94 @@ export class ReviewStore {
     return item
   }
 
+  /** Read the Chinese reading cache; falls back to the legacy in-file field. */
+  async readReasoning({ fallback = true } = {}) {
+    try {
+      const info = await stat(this.reasoningFile)
+      if (this.reasoningCache !== null && this.reasoningCache.mtimeMs === info.mtimeMs && this.reasoningCache.size === info.size) return this.reasoningCache.items
+      const data = JSON.parse(await readFile(this.reasoningFile, 'utf8'))
+      if (data.version !== 1 || !Array.isArray(data.items)) throw new Error('格式不正确')
+      this.reasoningCache = { mtimeMs: info.mtimeMs, size: info.size, items: data.items }
+      return data.items
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        this.reasoningCache = null
+        return fallback ? ((await this.read()).reasoningChinese ?? []) : []
+      }
+      throw new ReviewError(`中文解读缓存读取失败：${error.message}`, 500)
+    }
+  }
+
+  async writeReasoning(items) {
+    await mkdir(dirname(this.reasoningFile), { recursive: true })
+    const temporary = `${this.reasoningFile}.${randomUUID()}.tmp`
+    try {
+      await writeFile(temporary, JSON.stringify({ version: 1, items }, null, 2), { mode: 0o600, flag: 'wx' })
+      await rename(temporary, this.reasoningFile)
+    } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error }) }
+    try {
+      const info = await stat(this.reasoningFile)
+      this.reasoningCache = { mtimeMs: info.mtimeMs, size: info.size, items }
+    } catch { this.reasoningCache = null }
+  }
+
+  async adoptLegacyReasoning(legacy) {
+    const merged = [...await this.readReasoning({ fallback: false })]
+    for (const item of legacy) if (!merged.some(entry => entry.key === item.key)) merged.push(item)
+    await this.writeReasoning(merged.slice(0, 100))
+  }
+
   async reasoningChinese(key) {
     await this.serial
-    return (await this.read()).reasoningChinese?.find(item => item.key === key) ?? null
+    return (await this.readReasoning()).find(item => item.key === key) ?? null
   }
 
   saveReasoningChinese(result) {
+    const run = this.serial.then(async () => {
+      const items = await this.readReasoning()
+      await this.writeReasoning([result, ...items.filter(item => item.key !== result.key)].slice(0, 100))
+      return structuredClone(result)
+    })
+    this.serial = run.catch(() => {})
+    return run
+  }
+
+  /**
+   * Import records exported from another error collection. Imported rows land
+   * as drafts with rules disabled so a person confirms and enables them again,
+   * and local runs / verification results are not carried over. Records whose
+   * quote, issue and prevention already exist in this workspace are skipped.
+   */
+  importItems(workspaceId, items) {
+    if (!Array.isArray(items) || items.length === 0) throw new ReviewError('导入文件里没有记录')
+    if (items.length > 500) throw new ReviewError('一次最多导入 500 条记录')
     return this.mutate(data => {
-      data.reasoningChinese = [result, ...(data.reasoningChinese ?? []).filter(item => item.key !== result.key)].slice(0, 100)
-      return result
+      const existing = new Set(data.reviews.filter(item => item.workspaceId === workspaceId)
+        .map(item => JSON.stringify([item.quote, item.issue, item.prevention ?? ''])))
+      const now = new Date().toISOString()
+      const added = []
+      let skipped = 0
+      for (const input of items) {
+        if (!input || typeof input !== 'object') throw new ReviewError('导入文件包含无效记录')
+        const value = fields(input)
+        const quote = text(input.quote, '错误片段', true, 8000)
+        const key = JSON.stringify([quote, value.issue, value.prevention ?? ''])
+        if (existing.has(key)) { skipped += 1; continue }
+        existing.add(key)
+        added.push({ ...value, id: randomUUID(), workspaceId,
+          threadId: typeof input.threadId === 'string' ? input.threadId : null,
+          sessionId: typeof input.sessionId === 'string' ? input.sessionId : null,
+          sourceSeq: Number.isSafeInteger(input.sourceSeq) ? input.sourceSeq : null,
+          callId: typeof input.callId === 'string' ? input.callId : null,
+          sourcePart: ['answer', 'reasoning'].includes(input.sourcePart) ? input.sourcePart : 'answer',
+          quote,
+          question: typeof input.question === 'string' ? input.question.slice(0, 16000) : '',
+          original: typeof input.original === 'string' ? input.original.slice(0, 16000) : quote,
+          partial: input.partial === true, status: 'draft', enabled: false, revision: 1,
+          createdAt: now, updatedAt: now, checks: [], runs: [], imported: true })
+      }
+      data.reviews.unshift(...added)
+      return { imported: added.length, skipped, reviews: added }
     })
   }
 

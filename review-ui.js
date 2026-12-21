@@ -16,6 +16,7 @@
     return { group: 'unknown', label: '类型待识别' }
   }
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]))
+  const reviewPassed = item => Array.isArray(item.checks) && item.checks.some(check => check.verdict === 'passed' && check.ruleRevision === item.revision)
   let adapter, dialog, view, timer, busy = false
   const query = values => new URLSearchParams(Object.entries(values).filter(([, value]) => value !== null && value !== undefined)).toString()
   const request = (path, method, data) => adapter.api(`/errata/api/reviews${path}`, method ? { method, body: JSON.stringify(data) } : {})
@@ -88,9 +89,18 @@
     dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
     dialog.addEventListener('close', () => { clearTimeout(timer); dialog.remove(); view = null })
     dialog.addEventListener('input', event => {
+      if (event.target.name === 'reviewQuery' && view?.mode === 'list') {
+        view.filter.query = event.target.value
+        const caret = event.target.selectionStart
+        render()
+        const next = dialog.querySelector('[name="reviewQuery"]')
+        if (next) { next.focus(); try { next.setSelectionRange(caret, caret) } catch { /* search inputs may not expose selection */ } }
+        return
+      }
       if (event.target.name && view?.form) view.form[event.target.name] = event.target.value
     })
     dialog.addEventListener('change', event => {
+      if (event.target.name === 'reviewStatus' && view?.mode === 'list') { view.filter.status = event.target.value; render(); return }
       if (event.target.name === 'applyRules') {
         const input = event.target
         if (busy) { input.checked = view.memory.enabled; return }
@@ -149,14 +159,32 @@
     const heading = view.mode === 'list' ? '错误集' : view.mode === 'run' ? '验证与改进记录' : view.item ? '审查错误记录' : '标记错误'
     let content = ''
     if (view.mode === 'list') {
-      const counts = view.items.filter(item => item.status === 'confirmed').length
+      const filter = view.filter ?? (view.filter = { query: '', status: 'all' })
+      const confirmedItems = view.items.filter(item => item.status === 'confirmed')
+      const stats = {
+        total: view.items.length,
+        confirmed: confirmedItems.length,
+        enabled: view.items.filter(item => item.enabled).length,
+        passed: confirmedItems.filter(reviewPassed).length,
+        attention: confirmedItems.filter(item => !reviewPassed(item)).length,
+      }
+      const needle = filter.query.trim().toLowerCase()
+      const shown = view.items.filter(item => (filter.status === 'all' || item.status === filter.status)
+        && (needle === '' || [item.issue, item.quote, item.reason, item.expected, item.prevention].some(field => String(field ?? '').toLowerCase().includes(needle))))
+      const statusLabels = { all: '全部状态', confirmed: '已确认', draft: '待确认', dismissed: '已撤销' }
       const memory = view.memory ?? { enabled: false, available: false }
-      content = `<p class="review-intro">${view.items.length} 条记录 · ${counts} 条已确认。错误集保留原文、原因和防错规则。</p>
+      content = `<p class="review-intro">错误集保留原文、原因和防错规则；规则经你确认并启用后才会带入后续任务。</p>
+        <p class="review-stats" aria-live="polite">共 ${stats.total} 条 · 已确认 ${stats.confirmed} · 规则启用 ${stats.enabled} · 复测通过 ${stats.passed} · 待复测 / 未通过 ${stats.attention}</p>
+        <div class="review-filters">
+          <input type="search" name="reviewQuery" value="${escape(filter.query)}" placeholder="搜索错误说明、防错规则或原文…" aria-label="搜索错误集">
+          <select name="reviewStatus" aria-label="按状态筛选">${Object.entries(statusLabels).map(([key, label]) => `<option value="${key}" ${filter.status === key ? 'selected' : ''}>${label}</option>`).join('')}</select>
+        </div>
         <label class="review-opt-in"><input type="checkbox" name="applyRules" ${memory.enabled ? 'checked' : ''} ${memory.available ? '' : 'disabled'}>长期记住本工作区的防错规则</label>
         <p class="review-muted">${memory.available ? '设置保存在本机，刷新或重启后仍生效。原生“对话”和“会话地图”均会自动带入已确认、已启用的适用规则。' : '长期记忆接口尚未加载，请完全退出并重新打开 DSH；原有错误记录仍保留。'}</p>
         <p class="review-muted">跨会话使用的规则请选择“当前工作区”；“仅来源会话”的规则仍限原会话。可随时停用，不代表模型已永久学会。</p>
-        <div class="review-list">${view.items.length ? view.items.map(item => `<button type="button" class="review-row" data-review="edit" data-id="${escape(item.id)}"><div><span class="review-tag ${item.status}">${statuses[item.status]}</span><span class="review-muted">${labels[item.category]} · ${item.scope === 'workspace' ? '本工作区' : '来源会话'}${item.enabled ? ' · 规则已启用' : ''}</span></div><strong>${escape(item.issue)}</strong><p>${escape(item.quote.slice(0, 160))}</p></button>`).join('') : '<div class="review-empty">还没有质检记录。打开一张回答卡片，点击“标错”即可开始。</div>'}</div>
-        <footer>${button('export', '导出错误集 JSON')}${button('close', '返回地图')}</footer>`
+        ${view.notice ? `<p class="review-notice" role="status">${escape(view.notice)}</p>` : ''}
+        <div class="review-list">${shown.length ? shown.map(item => `<button type="button" class="review-row" data-review="edit" data-id="${escape(item.id)}"><div><span class="review-tag ${item.status}">${statuses[item.status]}</span><span class="review-muted">${labels[item.category]} · ${item.scope === 'workspace' ? '本工作区' : '来源会话'}${item.enabled ? ' · 规则已启用' : ''}${reviewPassed(item) ? ' · 复测通过' : ''}${item.imported ? ' · 导入' : ''}</span></div><strong>${escape(item.issue)}</strong><p>${escape(item.quote.slice(0, 160))}</p></button>`).join('') : `<div class="review-empty">${view.items.length ? '没有符合筛选条件的记录。' : '还没有质检记录。打开一张回答卡片，点击“标错”即可开始。'}</div>`}</div>
+        <footer>${button('export', '导出错误集 JSON')}${button('import', '导入错误集 JSON')}${button('close', '返回地图')}</footer>`
     } else if (view.mode === 'edit') {
       const item = view.item
       const source = view.source
@@ -207,18 +235,40 @@
     }
   }
 
-  async function list() {
+  async function list(notice = '') {
     const context = view?.context ?? adapter.context()
     if (!context.workspaceId) throw new Error('请先打开一个有会话的工作区')
     const saved = await request(`?${query({ workspaceId: context.workspaceId })}`)
-    view = { mode: 'list', context, items: saved.reviews, memory: saved.memory }
+    const filter = view?.mode === 'list' ? view.filter : undefined
+    view = { mode: 'list', context, items: saved.reviews, memory: saved.memory, filter: filter ?? { query: '', status: 'all' }, notice }
     render()
+    adapter.reviewsChanged?.()
   }
 
   function edit(item) {
     view = { mode: 'edit', context: view.context, item,
       source: { text: item.original, question: item.question, partial: item.partial, sourcePart: item.sourcePart }, form: { ...item } }
     render()
+    adapter.reviewsChanged?.()
+  }
+
+  function importCollection() {
+    const picker = document.createElement('input')
+    picker.type = 'file'
+    picker.accept = '.json,application/json'
+    picker.addEventListener('change', () => {
+      const file = picker.files?.[0]
+      if (!file) return
+      void act(async () => {
+        let parsed
+        try { parsed = JSON.parse(await file.text()) } catch { throw new Error('无法读取该文件：不是有效的 JSON') }
+        const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.reviews) ? parsed.reviews : null
+        if (items === null) throw new Error('导入文件格式不正确：需要 errata-errors.json 或 { reviews: [...] }')
+        const result = await request('/import', 'POST', { workspaceId: view.context.workspaceId, reviews: items })
+        await list(`已导入 ${result.imported} 条记录${result.skipped ? `，跳过 ${result.skipped} 条重复` : ''}。导入的记录为「待确认」，确认并启用后规则才会生效。`)
+      })
+    })
+    picker.click()
   }
 
   async function save() {
@@ -273,6 +323,7 @@
     if (action === 'list') return list()
     if (action === 'edit') return edit(view.items.find(item => item.id === id))
     if (action === 'back') return edit(await fresh())
+    if (action === 'import') return importCollection()
     if (action === 'export') {
       const items = (await request(`?${query({ workspaceId: view.context.workspaceId })}`)).reviews
       const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), reviews: items }, null, 2)], { type: 'application/json' }))

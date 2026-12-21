@@ -264,7 +264,7 @@ export class WorkspaceStore {
   }
 
   /** Replay one live DSH session into the dedicated projection workspace. */
-  async projectSession(session, replayFrom = 0, workspaceTitle = 'DSH 任务', { returnThread = true } = {}) {
+  async projectSession(session, replayFrom = 0, workspaceTitle = 'DSH 任务', { returnThread = true, events: providedEvents } = {}) {
     return this.mutate(async () => {
       if (this.state.hiddenSessionIds.includes(session.id)) return { changed: false, value: null }
       const workspace = this.dshWorkspace(sessionCwd(session), workspaceTitle)
@@ -272,10 +272,9 @@ export class WorkspaceStore {
       const { thread } = result
       let changed = result.changed
       // `snapshotEvents()` replaces the removed `session.events` getter. It is
-      // marked deprecated because DSH is moving complete logs out of memory, but
-      // rebuilding this canvas from history needs the full sequence and the
-      // reader is the only complete-log access a plugin still has.
-      const events = session.snapshotEvents()
+      // marked deprecated because DSH is moving complete logs out of memory, so
+      // callers may pass the raw events read from the on-disk log instead.
+      const events = Array.isArray(providedEvents) ? providedEvents : session.snapshotEvents()
       if (thread.projectionVersion !== PROJECTION_VERSION) {
         const repair = this.projectionRepair(workspace, thread, replayFrom)
         for (const event of events) repair.visit(event)
@@ -1232,47 +1231,68 @@ export function migrateLegacyDataDir(dataFile) {
   return true
 }
 
-const LOOPBACK_HOSTNAME = /^(?:localhost|\[::1\]|127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/
+const LOOPBACK_HOSTNAME = /^(?:localhost|\[::1\]|127(?:\.\d{1,3}){3})$/
 
-/** Split a Host/authority value into its lower-cased hostname and optional port. */
-function authorityParts(value) {
-  const authority = String(value ?? '').trim().toLowerCase()
-  if (authority === '') return null
-  const match = /^(\[[^\]]+\]|[^:]+)(?::(\d{1,5}))?$/.exec(authority)
-  if (match === null) return null
-  return { authority, hostname: match[1], port: match[2] ?? null }
+/**
+ * Parse an authority (`host[:port]`) with WHATWG default-port normalization,
+ * the same way the DSH /api fence treats Host and trustedHosts entries.
+ * Returns null for anything that is not a bare authority.
+ */
+function parseAuthority(value, scheme = 'http:') {
+  const text = String(value ?? '').trim()
+  if (text === '' || /[\s/?#@\\]/.test(text)) return null
+  try {
+    const url = new URL(`${scheme}//${text}`)
+    if (url.username !== '' || url.password !== '' || url.pathname !== '/' || url.search !== '' || url.hash !== '') return null
+    if (url.hostname === '') return null
+    return { authority: url.host, hostname: url.hostname, port: url.port }
+  } catch {
+    return null
+  }
 }
 
 /**
  * Mirror the DSH /api browser-trust fence, which does not cover plugin routes:
  * the Host header must name a loopback or trusted authority (DNS rebinding),
  * browsers must not mark the request as cross-site, and an Origin header must
- * match the targeted authority (CSRF). `trustedHosts` entries match the full
- * `host:port` authority, or any port of the hostname when given without one.
+ * name the same http(s) authority (CSRF). trustedHosts entries match the
+ * normalized `host:port` authority exactly, or any port of the hostname when
+ * given without a port. Default ports normalize under the Origin's scheme so
+ * HTTPS proxies over an HTTP upstream compare consistently.
  */
 export function isTrustedApiRequest(headers, trustedHosts = []) {
-  const target = authorityParts(headers?.host)
+  const rawHost = headers?.host
+  if (typeof rawHost !== 'string' || rawHost.trim() === '') return false
+  const rawOrigin = headers?.origin
+  let origin = null
+  if (rawOrigin !== undefined) {
+    if (typeof rawOrigin !== 'string' || rawOrigin === '') return false
+    try { origin = new URL(rawOrigin) } catch { return false }
+    if (origin.protocol !== 'http:' && origin.protocol !== 'https:') return false
+  }
+  const scheme = origin?.protocol ?? 'http:'
+  const target = parseAuthority(rawHost, scheme)
   if (target === null) return false
   const exact = new Set()
   const hostnames = new Set()
   for (const entry of trustedHosts ?? []) {
-    const parts = authorityParts(entry)
+    const parts = parseAuthority(entry, scheme)
     if (parts === null) continue
-    if (parts.port === null) hostnames.add(parts.hostname)
+    if (parts.port === '') hostnames.add(parts.hostname)
     else exact.add(parts.authority)
   }
   if (!LOOPBACK_HOSTNAME.test(target.hostname) && !exact.has(target.authority) && !hostnames.has(target.hostname)) return false
   const site = headers?.['sec-fetch-site']
   if (typeof site === 'string' && site.toLowerCase() === 'cross-site') return false
-  const origin = headers?.origin
-  if (typeof origin === 'string' && origin !== '') {
-    try {
-      if (new URL(origin).host.toLowerCase() !== target.authority) return false
-    } catch {
-      return false
-    }
-  }
+  if (origin !== null) return origin.host === target.authority
   return true
+}
+
+/** Collect raw committed events for one session from its on-disk log. */
+export async function collectLogEvents(reader, sessionId) {
+  const events = []
+  const complete = await reader.scan(sessionId, event => events.push(event))
+  return complete === true ? events : null
 }
 
 function page() {
@@ -1301,7 +1321,15 @@ export function apply(ctx, config) {
     // history through the parent node, so only project the child's live tail:
     // `inheritedEventCount` is 0 without a fork and the durable cut with one.
     const replayFrom = session.inheritedEventCount ?? 0
-    void store.projectSession(session, replayFrom, projectionWorkspaceTitle, { returnThread: false }).catch(reportProjectionFailure)
+    if (typeof session.snapshotEvents === 'function') {
+      void store.projectSession(session, replayFrom, projectionWorkspaceTitle, { returnThread: false }).catch(reportProjectionFailure)
+      return
+    }
+    // Harness is phasing out the in-memory snapshotEvents(); rebuild from the
+    // on-disk session log instead (the same reader used for closed sessions).
+    void collectLogEvents(sessionLog, session.id)
+      .then(events => events === null ? undefined : store.projectSession(session, replayFrom, projectionWorkspaceTitle, { returnThread: false, events }))
+      .catch(reportProjectionFailure)
   }
   // Buffer live events per session and flush them in one write per microtask,
   // so a burst of turn events coalesces into a single save instead of N.
@@ -1350,7 +1378,7 @@ export function apply(ctx, config) {
       const session = ctx.sessions.list().find(candidate => candidate.id === thread.dshSessionId)
       let events
       try {
-        events = session !== undefined ? session.snapshotEvents() : await sessionLog.events(thread.dshSessionId, bodySelection(selected))
+        events = session !== undefined && typeof session.snapshotEvents === 'function' ? session.snapshotEvents() : await sessionLog.events(thread.dshSessionId, bodySelection(selected))
       } catch (error) {
         if (!(error instanceof LogLimitError)) throw error
         warning = error.message
@@ -1373,6 +1401,7 @@ export function apply(ctx, config) {
   const chinese = installReasoningChinese(ctx, reviews, sessionLog)
   const handleReviews = reviewApi({ store, reviews, memory, chinese, threadBodies, readJson: req => readJson(req, 128 * 1024), sendJson, sessions: () => ctx.sessions.list(), sessionLog })
   const trustedHosts = [...(config?.trustedHosts ?? [])]
+  for (const entry of trustedHosts) if (parseAuthority(entry) === null) throw new Error(`errata: invalid trustedHosts entry: ${String(entry)}`)
   const api = async (req, res) => {
     try {
       if (!isTrustedApiRequest(req.headers, trustedHosts)) return sendJson(res, 403, { error: '请求来源不被信任' })

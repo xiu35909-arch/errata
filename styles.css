@@ -707,3 +707,8 @@ button.primary:hover { border-color: #000; background: #000; color: #fff; }
 }
 .canvas-controls .canvas-more-button { height: 36px; min-width: 36px; border: 1px solid var(--select-border); border-radius: 9px; background: var(--select-surface); }
 .canvas-controls .canvas-more-button:hover, .canvas-controls .canvas-more-button[aria-expanded="true"] { background: var(--select-hover); }
+
+.card-review-badge{flex:none;margin-left:auto;padding:2px 7px;border-radius:999px;border:1px solid var(--select-border);background:var(--select-surface);color:var(--select-text);font-size:11px;font-weight:600;white-space:nowrap}
+.card-review-badge.is-unresolved{background:#fff4e5;border-color:#f0c27a;color:#8a4b08}
+[data-theme="dark"] .card-review-badge.is-unresolved{background:#3a2e1c;border-color:#7a5a25;color:#f4c98a}
+.canvas-filter-label{padding:0 6px;font-size:12px;color:var(--select-text);opacity:.75}

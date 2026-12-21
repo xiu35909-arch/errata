@@ -1,5 +1,15 @@
 # 更新记录
 
+## 0.7.0 — 2026-12-22
+
+- 画布卡片「质检 N」徽标（已确认未通过复测显示「待复测」）；画布顶部新增质检筛选：全部 / 有质检 / 待复测。
+- 错误集：搜索框 + 状态筛选、统计行（已确认 / 规则启用 / 复测通过 / 待复测）；新增「导入错误集 JSON」（导入记录回到待确认、规则不启用、重复自动跳过）。
+- 请求校验对齐 DSH `isTrustedApiRequest`：默认端口按 Origin 的 scheme 归一化、拒绝空或非 http(s) 的 Origin；畸形 `trustedHosts` 条目在加载时报错。
+- `snapshotEvents()` 被移除时的回退：回放与正文读取改用磁盘日志（`collectLogEvents` / `SessionLogReader`）。
+- ReviewStore：按 mtime 缓存解析结果、修改时不再全量重读；中文解读缓存拆到 `<错误集文件>.reasoning.json`（旧字段自动迁移），缓存写入不再重写错误集文件。
+- 可访问性：质检面板小字对比度提升（opacity 0.65 → 0.8）。
+- 测试 297 项。
+
 ## 0.6.0 — 2026-12-21
 
 - 改名：TraceFix / `dsh-synapse` → **知错 · Errata** / `dsh-errata`。路由 `/synapse/` → `/errata/`，localStorage 前缀 `dsh-synapse:*` → `dsh-errata:*`，数据目录 `$DSH_HOME/synapse/` → `$DSH_HOME/errata/`（首次启动自动迁移，成功后清理旧目录；旧版 profile 需先 `remove dsh-synapse` 再 `add` 新目录）。

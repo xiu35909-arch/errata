@@ -39,7 +39,7 @@ export function reviewApi({ store, reviews, memory, chinese, threadBodies, readJ
     const session = sessions().find(item => item.id === sessionId)
     const thread = workspace.threads.find(item => item.dshSessionId === sessionId)
     if (!thread && (!session || session.header?.cwd !== workspace.cwd)) throw new ReviewError('验证会话不属于当前工作区', 404)
-    return (session ? session.snapshotEvents() : await sessionLog.events(sessionId)) ?? []
+    return ((session && typeof session.snapshotEvents === 'function') ? session.snapshotEvents() : await sessionLog.events(sessionId)) ?? []
   }
 
   const result = async (item, runId) => {
@@ -91,6 +91,13 @@ export function reviewApi({ store, reviews, memory, chinese, threadBodies, readJ
         const workspaceId = url.searchParams.get('workspaceId')
         await store.get(workspaceId)
         return sendJson(res, 200, ruleContext(await reviews.list(workspaceId), url.searchParams.get('sessionId')))
+      }
+      if (path === '/errata/api/reviews/import' && req.method === 'POST') {
+        const input = await readJson(req)
+        const items = Array.isArray(input.reviews) ? input.reviews : null
+        if (items === null) throw new ReviewError('导入文件格式不正确：缺少 reviews 列表')
+        await store.get(input.workspaceId)
+        return sendJson(res, 200, await reviews.importItems(input.workspaceId, items))
       }
       if (path === '/errata/api/reviews') {
         if (req.method === 'GET') {

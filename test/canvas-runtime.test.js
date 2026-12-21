@@ -278,6 +278,7 @@ function cardHarness() {
   const context = vm.createContext({
     state: { activeId: 'thread-a', selectedCardId: null, collapsedCardIds: new Set() },
     MAP_FACE_TEXT: 4000, escapeHtml,
+    reviewBadgeHtml: () => '',
     hydratedCard: card => card,
     renderMarkdown: text => `<p>${escapeHtml(text)}</p>`,
     connectorPath: () => 'M 0 0 L 1 1',

@@ -132,7 +132,7 @@ const state = {
   // Message bodies are not part of the workspace payload; they are fetched per
   // screenful and cached here (issue #42).
   bodyFailures: new Set(), mapVisible: window.parent === window,
-  archivedSessionIds: new Set(),
+  archivedSessionIds: new Set(), reviewFilter: 'all',
   draft: null, error: '', workspaceLoad: 0, workspaceLoadOwner: null, workspaceLoadBusy: false, workspaceFingerprint: null, workspaceSummariesSignature: null, workspaceDshSignature: null, workspacesSignature: null, branchAnchors: new Map(savedBranchAnchors), cardPositions: new Map(savedCardPositions), collapsedCardIds: new Set(savedCollapsedCards), quickPhrases: savedQuickPhrases, quickPhraseEditorOpen: false,
   dragging: false, canvasGesture: false, canvasRefreshAfter: 0, canvasViewInitialized: false, canvasCamera: { x: 0, y: 0 }, mapCardSessionSwitches: new Set(),
   expandedMessageIds: new Set(),
@@ -759,6 +759,88 @@ function visibleThreads(threads) {
   if (state.archivedSessionIds.size === 0) return threads
   return threads.filter(thread => thread.dshSessionId === null || !state.archivedSessionIds.has(thread.dshSessionId))
 }
+
+// Review badges and the quality filter are a light index over the error
+// collection: per-thread and per-answer counts, refreshed when the map loads
+// and after the review panel changes a record.
+const reviewIndex = { workspaceId: null, loaded: false, loading: false, failedAt: 0, byThread: new Map(), bySource: new Map(), signature: '' }
+
+function reviewEverPassed(item) {
+  return Array.isArray(item.checks) && item.checks.some(check => check.verdict === 'passed' && check.ruleRevision === item.revision)
+}
+
+function currentReviewWorkspaceId() {
+  return (state.summaries ?? []).find(item => item.cwd === state.workspace?.cwd)?.id ?? (state.workspace?.id?.startsWith('dsh:') ? undefined : state.workspace?.id) ?? null
+}
+
+function ensureReviewIndex() {
+  const workspaceId = currentReviewWorkspaceId()
+  if (reviewIndex.workspaceId !== workspaceId) {
+    reviewIndex.workspaceId = workspaceId
+    reviewIndex.loaded = false
+    reviewIndex.byThread = new Map()
+    reviewIndex.bySource = new Map()
+    reviewIndex.signature = ''
+  }
+  if (reviewIndex.loaded || reviewIndex.loading || workspaceId === null) return
+  if (Date.now() - reviewIndex.failedAt < 4000) return
+  void refreshReviewIndex()
+}
+
+async function refreshReviewIndex() {
+  if (reviewIndex.loading) return
+  const workspaceId = currentReviewWorkspaceId()
+  if (workspaceId === null) return
+  reviewIndex.loading = true
+  try {
+    const body = await api(`/errata/api/reviews?workspaceId=${encodeURIComponent(workspaceId)}`)
+    const byThread = new Map()
+    const bySource = new Map()
+    const bump = (map, key, unresolved) => {
+      const entry = map.get(key) ?? { total: 0, unresolved: 0 }
+      entry.total += 1
+      if (unresolved) entry.unresolved += 1
+      map.set(key, entry)
+    }
+    for (const item of body.reviews ?? []) {
+      if (typeof item.threadId !== 'string') continue
+      const unresolved = item.status === 'confirmed' && !reviewEverPassed(item)
+      bump(byThread, item.threadId, unresolved)
+      if (Number.isInteger(item.sourceSeq)) bump(bySource, `${item.threadId}:${item.sourceSeq}`, unresolved)
+    }
+    const signature = JSON.stringify([...byThread].sort())
+    const changed = reviewIndex.workspaceId !== workspaceId || reviewIndex.signature !== signature
+    reviewIndex.workspaceId = workspaceId
+    reviewIndex.byThread = byThread
+    reviewIndex.bySource = bySource
+    reviewIndex.signature = signature
+    reviewIndex.loaded = true
+    reviewIndex.failedAt = 0
+    if (changed) { invalidateCanvasGraph(); if (state.mapVisible && !document.hidden && canReplaceView()) render() }
+  } catch {
+    reviewIndex.failedAt = Date.now()
+  } finally {
+    reviewIndex.loading = false
+  }
+}
+
+function threadMatchesReviewFilter(thread) {
+  if (state.reviewFilter === 'flagged') return (reviewIndex.byThread.get(thread.id)?.total ?? 0) > 0
+  if (state.reviewFilter === 'unresolved') return (reviewIndex.byThread.get(thread.id)?.unresolved ?? 0) > 0
+  return true
+}
+
+function reviewBadgeHtml(card) {
+  const seq = card.answer?.sourceSeq
+  if (!Number.isInteger(seq)) return ''
+  const entry = reviewIndex.bySource.get(`${card.dshThreadId}:${seq}`)
+  if (entry === undefined) return ''
+  const label = entry.unresolved > 0 ? `质检 ${entry.total} · 待复测` : `质检 ${entry.total}`
+  const hint = entry.unresolved > 0 ? '这条回答有已确认但尚未通过复测的质检记录' : '这条回答已有质检记录'
+  return `<span class="card-review-badge${entry.unresolved > 0 ? ' is-unresolved' : ''}" title="${hint}">${label}</span>`
+}
+
+
 function persistedMessagesFor(thread) { return state.historyBySession.get(thread.dshSessionId) ?? thread.messages ?? [] }
 
 /** Highest source sequence known for a thread; a new reply must exceed it. */
@@ -1348,7 +1430,7 @@ function conversationCard(card, graph, overview = false) {
   return `<article class="thread-card ${selected}${overview ? ' card-overview' : ''}" data-card-id="${escapeHtml(card.id)}" data-position-key="${escapeHtml(card.positionKey)}" data-thread="${escapeHtml(card.dshThreadId)}" style="left:${card.position.x}px;top:${card.position.y}px;--thread-color:#3478f6">
     <button class="node-handle" data-drag-card="${escapeHtml(card.id)}" aria-label="拖动 ${escapeHtml(question)}" title="拖动卡片"></button>
     ${continueButton}${foldButton}${branchButton}
-    <div class="thread-card-head" data-card-drag-title><span class="topic-dot"></span><button class="thread-title" data-action="select-card" data-thread="${escapeHtml(card.dshThreadId)}" data-card="${escapeHtml(card.id)}" title="单击阅读 · 拖动移动 · 双击查看完整会话：${escapeHtml(question)}">${escapeHtml(question)}</button></div>
+    <div class="thread-card-head" data-card-drag-title><span class="topic-dot"></span><button class="thread-title" data-action="select-card" data-thread="${escapeHtml(card.dshThreadId)}" data-card="${escapeHtml(card.id)}" title="单击阅读 · 拖动移动 · 双击查看完整会话：${escapeHtml(question)}">${escapeHtml(question)}</button>${reviewBadgeHtml(card)}</div>
     <div class="thread-meta"><span>${source}</span><span>第 ${card.turnIndex + 1} 轮</span>${card.error === null ? '' : '<span class="card-error-status">失败</span>'}${card.processCounts?.external > 0 ? `<span class="card-process-count">外部连接 ${card.processCounts.external}</span>` : ''}${card.processCounts?.local > 0 ? `<span class="card-process-count">本地执行 ${card.processCounts.local}</span>` : ''}${card.processCounts?.unknown > 0 ? `<span class="card-process-count">待识别 ${card.processCounts.unknown}</span>` : ''}</div>
     <div class="thread-answer">${faceAnswer}${card.error === null ? '' : `<p class="thread-answer-error">本轮失败：${escapeHtml(String(card.error.text ?? '').slice(0, 300))}</p>`}</div>
     <footer><button data-action="show-thread" data-thread="${escapeHtml(card.dshThreadId)}" data-card="${escapeHtml(card.id)}" title="查看完整会话" aria-label="查看完整会话"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 8.5 8 2.5l6 6V13.5a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5Z"/><path d="M6.2 14v-3.6a1.8 1.8 0 0 1 3.6 0V14" /></svg>详情</button><button data-action="open-dsh" data-thread="${escapeHtml(card.dshThreadId)}" data-seq="${Number.isInteger(card.sourceSeq) ? card.sourceSeq : ''}" title="在 DSH 中打开" aria-label="在 DSH 中打开"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5H4.5A1.5 1.5 0 0 0 3 5v6.5A1.5 1.5 0 0 0 4.5 13H11a1.5 1.5 0 0 0 1.5-1.5V9"/><path d="M9.5 3.5h3v3M12.4 3.6 7.5 8.5"/></svg>DSH</button><button data-action="archive-thread" data-thread="${escapeHtml(card.dshThreadId)}" title="归档此会话" aria-label="归档此会话"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h11M5.5 7v5.5a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1V7"/><path d="M4 5 5 2.8a.7.7 0 0 1 .6-.4h4.8a.7.7 0 0 1 .6.4L12 5M6 9.5h4"/></svg>归档</button></footer>
@@ -2277,7 +2359,9 @@ function syncCanvasDraft() {
 function canvasScopeControls(threads) {
   const focused = state.focusedThreadId !== null
   const canFocus = threads.some(thread => thread.id === state.activeId)
-  return `<div class="canvas-control-group canvas-scope-controls" role="group" aria-label="地图显示范围"><button type="button" data-action="show-workspace" aria-pressed="${!focused}" ${state.draft !== null ? 'disabled' : ''}>全工作区</button><button type="button" data-action="focus-thread" aria-pressed="${focused}" title="只显示选中会话及其派生分支" ${!canFocus || state.draft !== null ? 'disabled' : ''}>聚焦会话</button></div>`
+  const reviewFilter = state.reviewFilter ?? 'all'
+  const filters = [['all', '全部'], ['flagged', '有质检'], ['unresolved', '待复测']].map(([key, label]) => `<button type="button" data-action="review-filter" data-filter="${key}" aria-pressed="${reviewFilter === key}">${label}</button>`).join('')
+  return `<div class="canvas-control-group canvas-scope-controls" role="group" aria-label="地图显示范围"><button type="button" data-action="show-workspace" aria-pressed="${!focused}" ${state.draft !== null ? 'disabled' : ''}>全工作区</button><button type="button" data-action="focus-thread" aria-pressed="${focused}" title="只显示选中会话及其派生分支" ${!canFocus || state.draft !== null ? 'disabled' : ''}>聚焦会话</button></div><div class="canvas-control-group canvas-review-filter" role="group" aria-label="按质检筛选画布"><span class="canvas-filter-label" aria-hidden="true">质检</span>${filters}</div>`
 }
 
 function canvasBottomControls() {
@@ -2297,11 +2381,16 @@ function canvasBottomControls() {
 }
 
 function renderCanvas() {
-  const threads = visibleThreads(state.workspace?.threads ?? [])
+  ensureReviewIndex()
+  const allThreads = visibleThreads(state.workspace?.threads ?? [])
+  const threads = allThreads.filter(threadMatchesReviewFilter)
   if (threads.length === 0 && state.draft?.kind !== 'new') {
     clearViewCaches()
     state.inspectorCardId = null
     state.inspectorOpening = false
+    if (allThreads.length > 0 && (state.reviewFilter ?? 'all') !== 'all') {
+      return `<section class="empty-canvas"><strong>没有符合筛选条件的会话。</strong><p>当前只看${state.reviewFilter === 'unresolved' ? '待复测' : '有质检记录'}的会话。</p><div><button type="button" data-action="review-filter" data-filter="all">显示全部会话</button></div></section>`
+    }
     return `<section class="empty-canvas"><strong>当前工作目录还没有 DSH 对话。</strong><p>点击新会话，在画布中输入第一条消息。</p><div><button class="primary" type="button" data-action="create-session">新建会话</button></div></section>`
   }
   ensureCanvasGraph(threads)
@@ -3588,6 +3677,11 @@ app.addEventListener('click', async event => {
         render()
       }
     }
+    if (button.dataset.action === 'review-filter') {
+      const next = button.dataset.filter === 'flagged' || button.dataset.filter === 'unresolved' ? button.dataset.filter : 'all'
+      if (state.reviewFilter !== next) { state.reviewFilter = next; invalidateCanvasGraph(); render() }
+      return
+    }
     if (button.dataset.action === 'reviews') { await globalThis.ErrataReviews?.open(); return }
     if (button.dataset.action === 'reasoning-zh') { await globalThis.ErrataReviews?.translateReasoning(button.dataset.thread, Number(button.dataset.seq)); return }
     if (button.dataset.action === 'reasoning-original' || button.dataset.action === 'reasoning-translation') { globalThis.ErrataReviews?.toggleReasoningChinese(button.dataset.thread, Number(button.dataset.seq), button.dataset.action === 'reasoning-translation'); return }
@@ -3830,6 +3924,7 @@ window.addEventListener('message', event => {
 globalThis.ErrataReviews?.mount({
   api, rpc: dshRpc,
   repaint: () => { if (state.mapVisible && !document.hidden) render() },
+  reviewsChanged: () => { void refreshReviewIndex() },
   context: () => ({ workspaceId: state.summaries.find(item => item.cwd === state.workspace?.cwd)?.id ?? (state.workspace?.id?.startsWith('dsh:') ? undefined : state.workspace?.id), dshWorkspaceId: state.selectedDshWorkspaceId, cwd: state.workspace?.cwd ?? state.currentDsh?.cwd }),
   openSession: sessionId => post('errata:open-session', { sessionId }),
   refresh: () => { void refreshProjection().catch(setError) },
