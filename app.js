@@ -2587,6 +2587,10 @@ function renderCardInspector(card) {
     : `<article class="card-inspector-answer">${renderMarkdown(card.answer.text, !card.answer.pending)}${card.answer.pending ? '<p class="card-inspector-pending">正在回复</p>' : ''}</article>`
   const error = card.error === null ? '' : `<section class="card-inspector-error" role="alert"><strong>本轮未完成</strong><p>${escapeHtml(card.error.text)}</p></section>`
   const processRecordsHtml = process.length === 0 ? '' : processGroups(process, `${thread.id}:${card.id}:inspector`, { threadId: thread.id })
+  const answerMessage = [...messages].reverse().find(message => message.kind === 'assistant' && typeof message.text === 'string' && message.text.trim() !== '') ?? null
+  const hintSeq = Number.isInteger(card.answer?.sourceSeq) ? card.answer.sourceSeq : answerMessage?.sourceSeq
+  const hintEntries = suspicionHints({ text: answerMessage?.text ?? card.answer?.text ?? '', process, classify: globalThis.ErrataReviews?.toolKind })
+  const suspicions = hintEntries.length === 0 || !Number.isInteger(hintSeq) ? '' : `<section class="card-suspicions" aria-label="可疑点提示"><h3>可疑点<small>启发式提示，等你核对，不是结论</small></h3><ul>${hintEntries.map(hint => `<li class="card-suspicion${hint.severity === 'high' ? ' is-high' : ''}"><div><strong>${escapeHtml(hint.label)}</strong><p>${escapeHtml(hint.detail)}</p></div><button type="button" data-action="flag-suspicion" data-thread="${escapeHtml(thread.id)}" data-seq="${hintSeq}" data-quote="${escapeHtml(hint.quote)}" data-category="${escapeHtml(hint.category)}" data-issue="${escapeHtml(hint.issue)}">以此标错</button></li>`).join('')}</ul></section>`
   const externalCount = process.filter(entry => globalThis.ErrataReviews?.toolKind?.(entry.name)?.group === 'external').length
   const trace = inspectorTrace(messages, card, process, state.expandedMessageIds.has(`${card.id}:public-notes`))
   const reasoning = reasoningRecords(messages, `${card.id}:inspector`, thread.id)
@@ -2596,7 +2600,7 @@ function renderCardInspector(card) {
     : ''
   const openDshAction = `<button class="primary" type="button" data-action="open-dsh" data-thread="${escapeHtml(thread.id)}" data-seq="${Number.isInteger(card.answer?.sourceSeq) ? card.answer.sourceSeq : ''}"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M7 3.5H4.5A1.5 1.5 0 0 0 3 5v6.5A1.5 1.5 0 0 0 4.5 13H11a1.5 1.5 0 0 0 1.5-1.5V9"/><path d="M9.5 3.5h3v3M12.4 3.6 7.5 8.5"/></svg>在 DSH 中打开</button>`
   const notices = messages.map(message => bodyNotice(thread, message)).filter(Boolean)
-  return `<aside class="card-inspector${state.inspectorOpening ? ' is-opening' : ''}" aria-label="卡片详情" data-inspector-card="${escapeHtml(card.id)}"><header class="card-inspector-head"><div><div class="card-inspector-meta"><span>第 ${card.turnIndex + 1} 轮</span>${card.error === null ? '' : '<span class="card-inspector-error-status">失败</span>'}<span>外部连接 ${externalCount}</span></div><h2 title="${escapeHtml(card.question)}">${escapeHtml(card.question)}</h2></div><button class="card-inspector-close" type="button" data-action="close-card-inspector" aria-label="关闭卡片详情" title="关闭"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button></header><div class="card-inspector-scroll">${error}${answer}${trace}${reasoning}${processRecordsHtml}${notices[0] ?? ''}</div><footer class="card-inspector-actions">${continueAction}${branch}${globalThis.ErrataReviews?.button(thread, card.answer ?? card.error) ?? ''}${openDshAction}</footer></aside>`
+  return `<aside class="card-inspector${state.inspectorOpening ? ' is-opening' : ''}" aria-label="卡片详情" data-inspector-card="${escapeHtml(card.id)}"><header class="card-inspector-head"><div><div class="card-inspector-meta"><span>第 ${card.turnIndex + 1} 轮</span>${card.error === null ? '' : '<span class="card-inspector-error-status">失败</span>'}<span>外部连接 ${externalCount}</span></div><h2 title="${escapeHtml(card.question)}">${escapeHtml(card.question)}</h2></div><button class="card-inspector-close" type="button" data-action="close-card-inspector" aria-label="关闭卡片详情" title="关闭"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button></header><div class="card-inspector-scroll">${error}${answer}${suspicions}${trace}${reasoning}${processRecordsHtml}${notices[0] ?? ''}</div><footer class="card-inspector-actions">${continueAction}${branch}${globalThis.ErrataReviews?.button(thread, card.answer ?? card.error) ?? ''}${openDshAction}</footer></aside>`
 }
 
 function detailPage(thread) {
@@ -3104,6 +3108,72 @@ function beginCanvasGesture(event, viewport, card = null) {
   document.addEventListener('pointerup', up)
   document.addEventListener('pointercancel', cancel)
   owner.addEventListener('lostpointercapture', lost)
+}
+
+// Deterministic, explainable hints for the human reviewer. Each hint names one
+// concrete mismatch between the answer and the recorded tool calls and opens
+// the review form prefilled with a candidate quote; nothing is saved until the
+// person confirms it. These are heuristics, not verdicts.
+const SUSPICION_SUCCESS_CLAIM = /(?:已经|已)?(?:成功|完成|已完成|已发送|已保存|已提交|已部署|已删除|已修改|已生成|测试通过|构建通过|处理好了|搞定了)/
+const SUSPICION_FAILURE_MENTION = /(?:失败|出错|报错|错误|异常|超时|无法|未能|没能|不足|被拒绝|拒绝了|不成功)/
+
+/** The first sentence of text that matches pattern, kept verbatim for use as a quote. */
+function claimSentence(text, pattern) {
+  for (const part of String(text ?? '').split(/(?<=[。！？!?；;\n])/)) {
+    if (part.trim() !== '' && pattern.test(part)) return part.trim().slice(0, 240)
+  }
+  return null
+}
+
+/**
+ * Heuristic suspicions for one answer turn.
+ * @param turn - { text, process, classify }: the answer text, the turn's tool entries, and a tool-name classifier returning { group }.
+ * @returns hints: { code, severity, label, detail, quote, category, issue }.
+ */
+function suspicionHints(turn) {
+  const text = String(turn?.text ?? '')
+  if (text.trim() === '') return []
+  const process = Array.isArray(turn?.process) ? turn.process.filter(entry => entry && typeof entry === 'object') : []
+  const classify = typeof turn?.classify === 'function' ? turn.classify : () => ({ group: 'unknown' })
+  const hints = []
+  const failed = process.filter(entry => entry.status === 'failed' || (typeof entry.error === 'string' && entry.error.trim() !== ''))
+  if (failed.length > 0) {
+    const names = [...new Set(failed.map(entry => String(entry.name ?? '工具').trim() || '工具'))].join('、')
+    const mentionsFailure = SUSPICION_FAILURE_MENTION.test(text)
+    const claim = claimSentence(text, SUSPICION_SUCCESS_CLAIM)
+    if (!mentionsFailure) {
+      hints.push({ code: 'tool-failed-unreported', severity: 'high',
+        label: `工具调用失败（${names}），回答里没有说明`,
+        detail: '工具记录显示调用失败，但回答里找不到失败、无法、超时之类的说明。核对回答是否把没做成的事说成了做成了。',
+        quote: claim ?? text.trim().slice(0, 160), category: 'tool',
+        issue: claim === null ? `工具调用失败（${names}），回答未提及失败` : `工具调用失败（${names}），回答仍称成功` })
+    } else if (claim !== null) {
+      hints.push({ code: 'tool-failed-claimed-success', severity: 'high',
+        label: `工具调用失败（${names}），回答却出现了成功之类的说法`,
+        detail: '回答提到了失败，但另一处又出现了「成功 / 已完成」等说法，前后可能矛盾。',
+        quote: claim, category: 'tool', issue: `工具调用失败（${names}），回答中出现成功表述` })
+    }
+  }
+  const groups = new Set(process.map(entry => String(classify(entry.name)?.group ?? 'unknown')))
+  const claims = [
+    { code: 'web-claim-without-tool', group: 'external', category: 'fact',
+      pattern: /(?:我(?:已经|已)?(?:搜索|查到|查询|查阅|检索|联网)|根据(?:最新|公开|官方|权威)[^。！？\n]{0,8}(?:网页|资料|网站|文档|信息|数据)|最新(?:的)?(?:官方)?(?:公布|发布|消息|数据|报告))/,
+      label: '回答声称查过外部资料，但这一轮没有联网或 MCP 工具调用',
+      detail: '工具记录里没有任何外部连接工具（联网搜索、网页读取、MCP）。核对相关的“最新 / 公开资料”说法是否有依据。',
+      issue: '声称查阅或引用外部资料，但这一轮没有调用联网 / MCP 工具' },
+    { code: 'local-claim-without-tool', group: 'local', category: 'fact',
+      pattern: /(?:我(?:已经|已)?(?:运行|执行|读取|查看|打开|检查|读过|跑了)[^。！？\n]{0,10}|(?:已经|已)(?:运行|执行|读取|检查)[^。！？\n]{0,8}|(?:测试|构建|编译|检查)通过)/,
+      label: '回答声称运行或查看过本地内容，但这一轮没有本地工具调用',
+      detail: '工具记录里没有本地文件或代码执行类工具（读文件、终端、代码执行等）。核对“已运行 / 已读取 / 测试通过”之类的说法是否有依据。',
+      issue: '声称运行或查看过本地内容，但这一轮没有本地工具调用' },
+  ]
+  for (const claim of claims) {
+    if (groups.has(claim.group)) continue
+    const quote = claimSentence(text, claim.pattern)
+    if (quote === null) continue
+    hints.push({ code: claim.code, severity: 'medium', label: claim.label, detail: claim.detail, quote, category: claim.category, issue: claim.issue })
+  }
+  return hints
 }
 
 function canvasViewport(target) {
@@ -3685,6 +3755,10 @@ app.addEventListener('click', async event => {
     if (button.dataset.action === 'reviews') { await globalThis.ErrataReviews?.open(); return }
     if (button.dataset.action === 'reasoning-zh') { await globalThis.ErrataReviews?.translateReasoning(button.dataset.thread, Number(button.dataset.seq)); return }
     if (button.dataset.action === 'reasoning-original' || button.dataset.action === 'reasoning-translation') { globalThis.ErrataReviews?.toggleReasoningChinese(button.dataset.thread, Number(button.dataset.seq), button.dataset.action === 'reasoning-translation'); return }
+    if (button.dataset.action === 'flag-suspicion') {
+      await globalThis.ErrataReviews?.open(button.dataset.thread, Number(button.dataset.seq), button.dataset.quote ?? '', null, 'answer', { category: button.dataset.category, issue: button.dataset.issue })
+      return
+    }
     if (button.dataset.action === 'review-message') {
       await globalThis.ErrataReviews?.open(button.dataset.thread, Number(button.dataset.seq), window.getSelection()?.toString() ?? '', button.dataset.callId, button.dataset.sourcePart)
       return

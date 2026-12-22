@@ -30,6 +30,7 @@ Chinese summaries and translations use the source conversation's model on reques
 - The canvas toolbar filters by review state (all / flagged / unresolved), and the error collection has keyword search, a status filter, and a one-line summary (confirmed, rules enabled, retests passed, still open).
 - New records can start from optional rule templates (unit/scope, tool/fact, missing constraint, format); every field stays editable.
 - After a correction result arrives, "接着发起回归验证" moves straight into a retest for the same record.
+- The card inspector lists heuristic "可疑点" hints — a failed tool call the answer never mentions (or still claims success), claims of having searched or cited external material with no web/MCP tool call in the turn, and claims of having run or read local content with no local tool call. "以此标错" opens the review form prefilled with a candidate quote and issue; hints are suggestions to verify, never saved on their own.
 - Export the collection as JSON for backup or sharing; import brings records back as drafts with rules disabled and skips duplicates. "导出复盘 Markdown" writes a readable report of the whole collection.
 - The Chinese reading cache is stored next to the error collection in `<collection>.reasoning.json`; older in-file caches are migrated on the next save.
 

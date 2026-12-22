@@ -712,3 +712,14 @@ button.primary:hover { border-color: #000; background: #000; color: #fff; }
 .card-review-badge.is-unresolved{background:#fff4e5;border-color:#f0c27a;color:#8a4b08}
 [data-theme="dark"] .card-review-badge.is-unresolved{background:#3a2e1c;border-color:#7a5a25;color:#f4c98a}
 .canvas-filter-label{padding:0 6px;font-size:12px;color:var(--select-text);opacity:.75}
+
+.card-suspicions{margin:14px 0;padding:12px 14px;border:1px solid #f0c27a;border-radius:10px;background:#fff9ef}
+[data-theme="dark"] .card-suspicions{background:#2a2114;border-color:#7a5a25}
+.card-suspicions h3{margin:0 0 8px;font-size:13px;display:flex;gap:8px;align-items:baseline}
+.card-suspicions h3 small{font-weight:400;opacity:.8}
+.card-suspicions ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.card-suspicion{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.card-suspicion strong{font-size:13px;display:block}
+.card-suspicion p{margin:2px 0 0;font-size:12px;line-height:1.5;opacity:.85}
+.card-suspicion button{flex:none;font:inherit;font-size:12px;padding:4px 10px;border:1px solid var(--select-border);border-radius:999px;background:var(--select-surface);color:var(--select-text);cursor:pointer}
+.card-suspicion button:hover{border-color:#c58a2a}

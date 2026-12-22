@@ -442,7 +442,7 @@
       return threadId && Number.isSafeInteger(sourceSeq) && callId
         ? `<button type="button" class="trace-review-tool" data-action="review-message" data-thread="${escape(threadId)}" data-seq="${sourceSeq}" data-call-id="${escape(callId)}">${toolKind(name).group === 'internal' ? '审查此步骤' : '审查此工具'}</button>` : ''
     },
-    async open(threadId, sourceSeq, selected = '', callId, sourcePart = 'answer') {
+    async open(threadId, sourceSeq, selected = '', callId, sourcePart = 'answer', prefill = null) {
       shell()
       view = { mode: 'list', context: adapter.context(), items: [] }
       render()
@@ -451,8 +451,12 @@
         if (!threadId) return list()
         const source = (await request(`/source?${query({ threadId, sourceSeq, callId, sourcePart })}`)).source
         const internal = toolKind(source.tools?.find(tool => tool.callId === callId)?.name).group === 'internal'
-        view = { mode: 'edit', context: view.context, source, item: null,
-          form: { quote: selected && source.text.includes(selected) ? selected : source.text.slice(0, 8000), category: sourcePart === 'reasoning' ? 'reasoning' : callId ? internal ? 'other' : 'tool' : 'requirement', scope: 'session', issue: '', reason: '', expected: '', prevention: '' } }
+        const form = { quote: selected && source.text.includes(selected) ? selected : source.text.slice(0, 8000), category: sourcePart === 'reasoning' ? 'reasoning' : callId ? internal ? 'other' : 'tool' : 'requirement', scope: 'session', issue: '', reason: '', expected: '', prevention: '' }
+        if (prefill && typeof prefill === 'object') {
+          if (typeof prefill.issue === 'string' && prefill.issue.trim() !== '') form.issue = prefill.issue.trim().slice(0, 1000)
+          if (Object.hasOwn(labels, prefill.category)) form.category = prefill.category
+        }
+        view = { mode: 'edit', context: view.context, source, item: null, form }
         render()
       })
     },

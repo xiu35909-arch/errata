@@ -32,7 +32,7 @@ Errata 是面向 DeepSeek Harness 的 Web 端人工质检插件。它把会话�
 <tr><td>🔁 一个不想再犯的错误</td><td>「告知模型并纠正」→「发起回归验证」→ 启用防错规则</td><td>纠正分支里的一次反馈、一次由你判定「通过 / 未通过 / 待核实」的复测，以及按「仅来源会话 / 当前工作区」生效的长期防错规则</td></tr>
 </table>
 
-画布上被标过错的回答会带上「质检 N」徽标（已确认但未通过复测的显示「待复测」），顶部可按「质检：有质检 / 待复测」筛选会话；错误集支持按关键词与状态搜索、统计、JSON 导入导出和「导出复盘 Markdown」，新建记录可套用规则模板，纠正结果返回后可一键「接着发起回归验证」。
+画布上被标过错的回答会带上「质检 N」徽标（已确认但未通过复测的显示「待复测」），顶部可按「质检：有质检 / 待复测」筛选会话；错误集支持按关键词与状态搜索、统计、JSON 导入导出和「导出复盘 Markdown」，新建记录可套用规则模板，纠正结果返回后可一键「接着发起回归验证」。卡片详情里有「可疑点」提示（如工具调用失败但回答未说明 / 仍称成功、声称查过外部资料却没有联网或 MCP 工具调用、声称运行或查看过本地内容却没有本地工具调用），点「以此标错」会带着候选原文和预填说明打开质检表单——只是启发式提示，是否成立由你核对。
 
 ## 核心：质检闭环
 
@@ -240,7 +240,7 @@ dsh plugin --profile desktop add "link:$(pwd)"
 <tr><td><a href="support-prompt-preview.html">support-prompt-preview.html</a></td><td>首次使用支持提示的静态预览页（开发用）</td></tr>
 <tr><td><a href="CHANGELOG.md">CHANGELOG.md</a></td><td>版本更新记录（0.6.0 改名为 Errata 的变更与迁移要点）</td></tr>
 <tr><td><a href="docs/">docs/</a></td><td>人工质检指南、架构与数据边界、开发说明、中文与英文指南</td></tr>
-<tr><td><a href="test/">test/</a></td><td>297 项自动测试，以及可选的本机 DSH 原生接口检查与浏览器验收脚本</td></tr>
+<tr><td><a href="test/">test/</a></td><td>302 项自动测试，以及可选的本机 DSH 原生接口检查与浏览器验收脚本</td></tr>
 <tr><td><a href=".github/workflows/">.github/workflows/</a></td><td>CI：<code>main-tests.yml</code>（推送到 main）与 <code>pr-tests.yml</code>（Pull Request）运行构建与全部测试</td></tr>
 </table>
 
@@ -248,7 +248,7 @@ dsh plugin --profile desktop add "link:$(pwd)"
 
 ```sh
 npm run build                  # 语法检查：node --check 覆盖 index.js、client.js、app.js、reviews.js 等 10 个模块
-npm test                       # 297 项自动测试（node --test test/*.test.js）
+npm test                       # 302 项自动测试（node --test test/*.test.js）
 
 node test/review-browser.mjs   # 可选：浏览器验收，需要 Playwright 和 Chromium；模型结果均为明确标记的测试数据
                                # 可用 PLAYWRIGHT_MODULE、CHROME_PATH、REVIEW_ARTIFACTS 指定模块、Chrome 与截图目录

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,6 +31,9 @@ test('api trust: loopback authorities pass, foreign hosts and cross-site request
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'errata-api-trust-'))
+  // Seed the store file so the mounted WorkspaceStore does not kick off an
+  // asynchronous first save that could outlive the test's cleanup.
+  await writeFile(join(directory, 'state.json'), JSON.stringify({ version: 5, hiddenSessionIds: [], workspaces: [] }))
   let handler
   apply({
     logger: { warn() {}, error() {} },
@@ -85,6 +88,7 @@ test('api trust: default ports normalize under the origin scheme and bad entries
 
   const directory = await mkdtemp(join(tmpdir(), 'errata-api-trust-bad-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
+  await writeFile(join(directory, 'state.json'), JSON.stringify({ version: 5, hiddenSessionIds: [], workspaces: [] }))
   assert.throws(() => apply({
     logger: { warn() {}, error() {} }, sessions: { list: () => [] }, effect: effect => effect(),
     webServer: { register() { return () => {} } },
