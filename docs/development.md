@@ -17,7 +17,7 @@ The automated suite covers map behavior, body limits, original-evidence validati
 
 ## GitHub Actions
 
-`main-tests.yml` runs the build and full tests on pushes to `main`. `pr-tests.yml` does the same for pull requests. This repository has no automatic npm publication workflow.
+`main-tests.yml` runs the build and full tests on pushes to `main`. `pr-tests.yml` does the same for pull requests. `browser-tests.yml` runs the optional Playwright browser acceptance (`test/review-browser.mjs`) on pushes, pull requests and manual dispatch, uploading the screenshots as an artifact. This repository has no automatic npm publication workflow.
 
 ## Local plugin loading
 

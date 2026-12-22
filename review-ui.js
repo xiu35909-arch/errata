@@ -92,7 +92,21 @@
     dialog = document.createElement('dialog')
     dialog.className = 'review-dialog'
     dialog.setAttribute('aria-labelledby', 'review-heading')
-    dialog.addEventListener('keydown', event => event.stopPropagation())
+    dialog.addEventListener('keydown', event => {
+      event.stopPropagation()
+      if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && view?.mode === 'list') {
+        const row = event.target instanceof Element ? event.target.closest('.review-row') : null
+        if (row !== null) {
+          const rows = [...dialog.querySelectorAll('.review-row')]
+          const next = rows[rows.indexOf(row) + (event.key === 'ArrowDown' ? 1 : -1)]
+          if (next !== undefined) { event.preventDefault(); next.focus() }
+        }
+      }
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && view?.mode === 'edit' && !busy) {
+        const form = dialog.querySelector('[data-review-form]')
+        if (form !== null) { event.preventDefault(); form.requestSubmit() }
+      }
+    })
     dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
     dialog.addEventListener('close', () => { clearTimeout(timer); dialog.remove(); view = null })
     dialog.addEventListener('input', event => {
@@ -237,7 +251,7 @@
         ${view.run.action === 'proposal' && output ? button('use-proposal', '将建议填入草稿（需重新确认）') : ''}
         ${view.run.action === 'correction' && output ? button('retest-next', '接着发起回归验证') : ''}
         ${view.run.action === 'retest' && output ? `<label class="review-field">人工验证结论<select name="verdict">${Object.entries({ uncertain: '待核实', passed: '通过', failed: '未通过' }).map(([key, label]) => `<option value="${key}" ${view.form.verdict === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>${field('note', '验证依据', view.form.note, true)}${button('check', '保存验证结论', view.run.revision !== view.item.revision ? 'disabled title="规则已变化，请重新验证"' : '')}` : ''}
-        <footer>${button('refresh-result', '刷新结果')}${button('open-session', '在 DSH 查看')}${button('back', '返回记录')}</footer>`
+        <footer>${button('refresh-result', '刷新结果')}${button('open-session', '在 DSH 查看')}${view.run.action === 'retest' && output ? button('flag-retest', '复测又发现错误，接着标错') : ''}${button('back', '返回记录')}</footer>`
     }
     dialog.innerHTML = `<header class="review-header"><div><span class="review-kicker">ERRATA / HUMAN REVIEW</span><h2 id="review-heading">${heading}</h2></div>${button('close', '关闭', 'aria-label="关闭质检面板"')}</header><div class="review-content">${content}</div><p class="review-error" data-review-error role="alert"></p>`
     if (view.mode === 'edit' && view.item) dialog.querySelector('[name="quote"]').readOnly = true
@@ -412,6 +426,14 @@
       render(); return refreshResult()
     }
     if (action === 'refresh-result') return refreshResult()
+    if (action === 'flag-retest') {
+      const output = view.output
+      if (!output || !Number.isInteger(output.sourceSeq)) throw new Error('请等待复测结果返回后再标错')
+      const { threads } = await adapter.api('/errata/api/threads/query', { method: 'POST', body: JSON.stringify({ sessionIds: [view.run.sessionId] }) })
+      const thread = threads?.find(item => item.dshSessionId === view.run.sessionId)
+      if (thread?.id === undefined) throw new Error('这次复测会话还没出现在地图里：请稍等片刻再试，或在 DSH 中打开这个会话后从地图标错')
+      return globalThis.ErrataReviews.open(thread.id, output.sourceSeq, '', null, 'answer')
+    }
     if (action === 'retest-next') {
       if (!view.output) throw new Error('请等待纠正结果返回后再发起验证')
       return preview('retest')
