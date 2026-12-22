@@ -28,7 +28,7 @@ Errata 是面向 DeepSeek Harness 的 Web 端人工质检插件。它把会话�
 <tr><th align="left" width="22%"><img src="docs/images/spacer.png" width="2000" height="1" align="left" alt="">你手上有</th><th align="left" width="20%">你的动作</th><th align="left" width="58%">你拿到</th></tr>
 <tr><td>💬 一条看着不对劲的 Agent 回答</td><td>在地图上点开回答，选中原文片段，点「标错」</td><td>一条锚定原文的错误记录：哪里错了、原因与依据、正确行为 / 验收标准、以后如何避免。先保存到错误集，再由你确认</td></tr>
 <tr><td>🔎 一段可疑的推理或工具调用</td><td>展开「推理过程」或工具记录，点「标错此推理」或「审查此工具」</td><td>带来源与类型的证据：标错推理时保留来源消息与推理类型，原文校验只针对所选推理；审查工具时记录这次调用是否无关、参数是否错误、结果是否被误用及对应依据</td></tr>
-<tr><td>🈶 一段看不懂的推理原文</td><td>点「生成中文总结与译文」</td><td>简短中文总结 ＋ 完整译文，可随时切回原文核对；结果按原文内容与来源缓存，最近 100 条可复用</td></tr>
+<tr><td>🈶 一段看不懂的推理原文或工具记录</td><td>推理点「生成中文总结与译文」；展开工具记录后点「生成中文解读」</td><td>简短中文总结 ＋ 可按需展开的完整译文 / 中文说明，可随时切回原文核对；结果按原文内容与来源缓存，最近 100 条可复用</td></tr>
 <tr><td>🔁 一个不想再犯的错误</td><td>「告知模型并纠正」→「发起回归验证」→ 启用防错规则</td><td>纠正分支里的一次反馈、一次由你判定「通过 / 未通过 / 待核实」的复测，以及按「仅来源会话 / 当前工作区」生效的长期防错规则</td></tr>
 </table>
 
@@ -67,7 +67,7 @@ flowchart LR
 <tr><td>回归验证（复测）</td><td>在新会话里回答复测问题</td><td>带入验证问题与目标防错规则；只取该次运行的新一轮完成输出，不把继承的旧答案混成复测结果；通过与否只能由你判定</td></tr>
 </table>
 
-模型不可用或调用失败时，标错、错误集、导出与人工判定照常可用；只有「生成中文总结与译文」必须使用原会话模型，历史会话的模型已不可用时会报错，不会自动换用其他供应商。
+模型不可用或调用失败时，标错、错误集、导出与人工判定照常可用；只有「生成中文总结与译文」和工具记录的「生成中文解读」必须使用原会话模型，历史会话的模型已不可用时会报错，不会自动换用其他供应商。
 
 ## 先看效果
 
@@ -145,7 +145,7 @@ macOS 找不到 `dsh` 命令时，最后一步换成：
 ### 🚶 开始使用：走一遍质检闭环
 
 1. 打开会话地图并选中工作区，点击回答卡片。
-2. 展开「推理过程」或工具记录；需要中文时点击「生成中文总结与译文」。
+2. 展开「推理过程」或工具记录；需要中文时，推理点「生成中文总结与译文」，工具记录点「生成中文解读」。
 3. 选中原文片段，点击「标错此推理」或「标错」，填写错误依据。
 4. 保存、确认并按需启用防错规则，再执行纠正或回归验证。
 5. 需要跨任务应用规则时，在错误集中开启工作区长期记忆。
@@ -215,7 +215,7 @@ dsh plugin --profile desktop add "link:$(pwd)"
 不代表。当前复测是单轮检查，不重放原任务的完整文件环境、工具副作用或权限状态；一次通过也不能代表整体准确率提升，真实对比需要固定模型、工具环境和独立测试案例。模型操作仍由 DSH 原有权限控制。Errata 只审查能读到的回答、工具输入输出与可核验决策，不声称揭示模型全部内部思考。
 
 **我的数据会被上传到哪里？**
-会话与推理本来就在你本机的 DSH 日志里，Errata 不会额外发到别处。「生成中文总结与译文」「请模型提出规则」「告知模型并纠正」「回归验证」都走你在 DSH 里配置的模型服务，且只有点击后才会发出。
+会话与推理本来就在你本机的 DSH 日志里，Errata 不会额外发到别处。「生成中文总结与译文」「生成中文解读」「请模型提出规则」「告知模型并纠正」「回归验证」都走你在 DSH 里配置的模型服务，且只有点击后才会发出。
 
 **旧版 TraceFix（dsh-synapse）要重新安装吗？数据会丢吗？**
 要换装新包名 `dsh-errata`，数据不会丢：插件第一次启动时自动把 `$DSH_HOME/synapse/` 搬到 `$DSH_HOME/errata/`，浏览器偏好也会自动复制到 `dsh-errata:` 前缀。步骤见[从旧版 TraceFix 迁移](#从旧版-tracefix-迁移)。
@@ -240,7 +240,7 @@ dsh plugin --profile desktop add "link:$(pwd)"
 <tr><td><a href="support-prompt-preview.html">support-prompt-preview.html</a></td><td>首次使用支持提示的静态预览页（开发用）</td></tr>
 <tr><td><a href="CHANGELOG.md">CHANGELOG.md</a></td><td>版本更新记录（0.6.0 改名为 Errata 的变更与迁移要点）</td></tr>
 <tr><td><a href="docs/">docs/</a></td><td>人工质检指南、架构与数据边界、开发说明、中文与英文指南</td></tr>
-<tr><td><a href="test/">test/</a></td><td>302 项自动测试，以及可选的本机 DSH 原生接口检查与浏览器验收脚本</td></tr>
+<tr><td><a href="test/">test/</a></td><td>304 项自动测试，以及可选的本机 DSH 原生接口检查与浏览器验收脚本</td></tr>
 <tr><td><a href=".github/workflows/">.github/workflows/</a></td><td>CI：<code>main-tests.yml</code>（推送到 main）与 <code>pr-tests.yml</code>（Pull Request）运行构建与全部测试</td></tr>
 </table>
 
@@ -248,7 +248,7 @@ dsh plugin --profile desktop add "link:$(pwd)"
 
 ```sh
 npm run build                  # 语法检查：node --check 覆盖 index.js、client.js、app.js、reviews.js 等 10 个模块
-npm test                       # 302 项自动测试（node --test test/*.test.js）
+npm test                       # 304 项自动测试（node --test test/*.test.js）
 
 node test/review-browser.mjs   # 浏览器验收（CI 由 browser-tests.yml 运行），需要 Playwright 和 Chromium；模型结果均为明确标记的测试数据
                                # 可用 PLAYWRIGHT_MODULE、CHROME_PATH、REVIEW_ARTIFACTS 指定模块、Chrome 与截图目录

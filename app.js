@@ -2477,8 +2477,11 @@ function processRecords(process, messageId, target = {}) {
       ? `<strong class="trace-field-label">错误信息</strong><pre class="process-error">${escapeHtml(entry.error.slice(0, 8192))}</pre>`
       : typeof entry.result === 'string' && entry.result !== '' ? `<strong class="trace-field-label">工具返回</strong><pre class="process-result">${escapeHtml(entry.result.slice(0, 8192))}</pre>` : ''
     const truncated = entry.truncated || ['arguments', 'result', 'error'].some(field => typeof entry[field] === 'string' && entry[field].length > 8192)
-    const review = entryExpanded && state_ !== 'pending' ? globalThis.ErrataReviews?.toolButton?.(target.threadId, entry.sourceSeq ?? target.sourceSeq, entry.callId, entry.name) ?? '' : ''
-    return `<div class="process-entry${entryExpanded ? ' expanded' : ''}"><button class="process-entry-fold" data-action="toggle-message" data-message="${escapeHtml(entryKey)}"><span class="process-entry-name">${escapeHtml(entry.name)}</span><span class="process-status${statusClass}">${status}</span></button>${entryExpanded ? `<div class="process-entry-body">${argumentsHtml}${outcomeHtml}${truncated ? '<p class="body-notice">工具内容已截断，请在 DSH 中查看完整记录。</p>' : ''}${review}</div>` : ''}</div>`
+    const entrySourceSeq = entry.sourceSeq ?? target.sourceSeq
+    const review = entryExpanded && state_ !== 'pending' ? globalThis.ErrataReviews?.toolButton?.(target.threadId, entrySourceSeq, entry.callId, entry.name) ?? '' : ''
+    const toolChinese = entryExpanded && state_ !== 'pending' && typeof entry.callId === 'string' && entry.callId !== ''
+      ? globalThis.ErrataReviews?.toolChineseView?.(target.threadId, Number(entrySourceSeq), entry.callId) ?? '' : ''
+    return `<div class="process-entry${entryExpanded ? ' expanded' : ''}"><button class="process-entry-fold" data-action="toggle-message" data-message="${escapeHtml(entryKey)}"><span class="process-entry-name">${escapeHtml(entry.name)}</span><span class="process-status${statusClass}">${status}</span></button>${entryExpanded ? `<div class="process-entry-body">${argumentsHtml}${outcomeHtml}${truncated ? '<p class="body-notice">工具内容已截断，请在 DSH 中查看完整记录。</p>' : ''}<div class="process-entry-actions">${review}${toolChinese}</div></div>` : ''}</div>`
   }).join('') : ''
   const title = target.label ?? '过程记录'
   return `<section class="process-records${expanded ? ' expanded' : ''}" data-process-kind="${escapeHtml(target.kind ?? 'all')}"><button class="process-records-fold" data-action="toggle-message" data-message="${escapeHtml(key)}"><span>${expanded ? '收起' : ''}${title}</span><span class="process-count">${process.length}</span></button>${expanded ? entries : ''}</section>`
@@ -3754,6 +3757,8 @@ app.addEventListener('click', async event => {
     }
     if (button.dataset.action === 'reviews') { await globalThis.ErrataReviews?.open(); return }
     if (button.dataset.action === 'reasoning-zh') { await globalThis.ErrataReviews?.translateReasoning(button.dataset.thread, Number(button.dataset.seq)); return }
+    if (button.dataset.action === 'tool-zh') { await globalThis.ErrataReviews?.translateToolChinese(button.dataset.thread, Number(button.dataset.seq), button.dataset.callId); return }
+    if (button.dataset.action === 'tool-zh-original' || button.dataset.action === 'tool-zh-translation') { globalThis.ErrataReviews?.toggleToolChinese(button.dataset.thread, Number(button.dataset.seq), button.dataset.callId, button.dataset.action === 'tool-zh-translation'); return }
     if (button.dataset.action === 'reasoning-original' || button.dataset.action === 'reasoning-translation') { globalThis.ErrataReviews?.toggleReasoningChinese(button.dataset.thread, Number(button.dataset.seq), button.dataset.action === 'reasoning-translation'); return }
     if (button.dataset.action === 'flag-suspicion') {
       await globalThis.ErrataReviews?.open(button.dataset.thread, Number(button.dataset.seq), button.dataset.quote ?? '', null, 'answer', { category: button.dataset.category, issue: button.dataset.issue })

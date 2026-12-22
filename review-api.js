@@ -71,8 +71,15 @@ export function reviewApi({ store, reviews, memory, chinese, threadBodies, readJ
       const path = url.pathname
       if (path === '/errata/api/reviews/reasoning-zh' && ['GET', 'POST'].includes(req.method)) {
         if (req.method === 'GET' && !/^\d+$/.test(url.searchParams.get('sourceSeq') ?? '')) throw new ReviewError('缺少消息编号')
-        const input = req.method === 'POST' ? await readJson(req) : { threadId: url.searchParams.get('threadId'), sourceSeq: Number(url.searchParams.get('sourceSeq')) }
-        const original = await source(input.threadId, input.sourceSeq, null, 'reasoning')
+        const input = req.method === 'POST'
+          ? await readJson(req)
+          : { threadId: url.searchParams.get('threadId'), sourceSeq: Number(url.searchParams.get('sourceSeq')), callId: url.searchParams.get('callId') }
+        const callId = typeof input.callId === 'string' && input.callId !== '' ? input.callId : null
+        // Without a callId this translates the saved reasoning text; with one
+        // it explains that tool call's name, arguments, result and error.
+        const original = callId === null
+          ? await source(input.threadId, input.sourceSeq, null, 'reasoning')
+          : await source(input.threadId, input.sourceSeq, callId, 'answer')
         return sendJson(res, 200, req.method === 'POST' ? { result: await chinese.translate(original) } : await chinese.lookup(original))
       }
       if (path === '/errata/api/reviews/memory' && req.method === 'PATCH') {

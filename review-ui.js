@@ -78,6 +78,47 @@
     adapter.repaint?.()
   }
 
+  const toolChineseKey = (threadId, sourceSeq, callId) => `${threadId}:${sourceSeq}:tool:${callId}`
+
+  function toolChineseView(threadId, sourceSeq, callId) {
+    if (typeof threadId !== 'string' || !Number.isInteger(sourceSeq) || typeof callId !== 'string' || callId === '') return ''
+    const key = toolChineseKey(threadId, sourceSeq, callId)
+    let saved = chineseViews.get(key)
+    if (!saved) {
+      saved = { reading: true, busy: false, available: true, mode: 'zh', expanded: false }
+      chineseViews.set(key, saved)
+      void request(`/reasoning-zh?${query({ threadId, sourceSeq, callId })}`).then(value => {
+        Object.assign(saved, value)
+      }).catch(() => { saved.error = '已保存的中文解读暂不可读，可点击重试。' }).finally(() => {
+        saved.reading = false; trimChineseViews(); adapter.repaint?.()
+      })
+    }
+    const attrs = `data-thread="${escape(threadId)}" data-seq="${sourceSeq}" data-call-id="${escape(callId)}"`
+    if (saved.result && saved.mode === 'zh') return `<div class="reasoning-chinese tool-chinese"><strong>中文简要说明</strong><p class="reasoning-summary">${escape(saved.result.summary)}</p><button type="button" data-action="tool-zh-translation" ${attrs}>${saved.expanded ? '收起' : '展开'}中文说明</button>${saved.expanded ? `<pre>${escape(saved.result.translation)}</pre>` : ''}<p class="trace-note">说明由模型辅助生成，仅供理解；质检以原文为准。${saved.result.partial ? '来源记录可能不完整。' : ''}</p><button type="button" data-action="tool-zh-original" ${attrs}>查看原文并标错</button></div>`
+    const controls = saved.result ? `<button type="button" data-action="tool-zh-original" ${attrs}>查看中文说明</button>`
+      : `<button type="button" data-action="tool-zh" ${attrs} ${saved.reading || saved.busy || !saved.available ? 'disabled' : ''}>${saved.reading ? '正在读取中文解读' : saved.busy ? '正在生成中文说明…' : '生成中文解读'}</button><p class="trace-note">${saved.available ? '点击后用原会话模型解释这次工具调用，会使用模型额度；已生成内容会复用。' : '中文解读接口尚未加载，请完全退出并重开 DSH。'}</p>`
+    return `<div class="tool-chinese-actions">${controls}${saved.error ? `<p class="review-error" role="alert">${escape(saved.error)}</p>` : ''}</div>`
+  }
+
+  async function translateToolChinese(threadId, sourceSeq, callId) {
+    const saved = chineseViews.get(toolChineseKey(threadId, sourceSeq, callId))
+    if (!saved || saved.reading || saved.busy) return
+    saved.busy = true; saved.error = ''; adapter.repaint?.()
+    try {
+      Object.assign(saved, await request('/reasoning-zh', 'POST', { threadId, sourceSeq, callId }))
+      saved.mode = 'zh'
+    } catch (error) { saved.error = error.message }
+    finally { saved.busy = false; trimChineseViews(); adapter.repaint?.() }
+  }
+
+  function toggleToolChinese(threadId, sourceSeq, callId, translation) {
+    const saved = chineseViews.get(toolChineseKey(threadId, sourceSeq, callId))
+    if (!saved?.result) return
+    if (translation) saved.expanded = !saved.expanded
+    else saved.mode = saved.mode === 'zh' ? 'original' : 'zh'
+    adapter.repaint?.()
+  }
+
   async function currentContext() {
     const context = adapter.context()
     if (!context.workspaceId && context.cwd) {
@@ -455,6 +496,7 @@
   globalThis.ErrataReviews = {
     toolKind,
     reasoningView, translateReasoning, toggleReasoningChinese,
+    toolChineseView, translateToolChinese, toggleToolChinese,
     mount(value) { adapter = value },
     button(thread, message) {
       return message && ['assistant', 'error'].includes(message.kind) && !message.pending && Number.isSafeInteger(message.sourceSeq)

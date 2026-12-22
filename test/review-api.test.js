@@ -237,3 +237,29 @@ test('import restores exported records as drafts, skips duplicates and is not ac
   assert.equal((await f.request(`/${item.id}`, 'PATCH', { revision: 1, status: 'confirmed', enabled: true })).status, 200)
   assert.equal((await f.request(`/rules?workspaceId=${f.workspace.id}&sessionId=missing-session`)).body.rules.length, 1)
 })
+
+test('tool records can be explained through the same endpoint when called with a callId', async t => {
+  let calls = 0, received
+  const f = await fixture(t, { async prepareCall(config) { return { config, async *stream(options) {
+    calls++; received = options
+    yield { type: 'text-delta', index: 0, text: JSON.stringify({ summary: '调用 calculate 计算预算，返回总价 9800。', translation: 'calculate：{"budget":1400,"unit":"person"} → 总价 9800' }) }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  } } } })
+  f.events[3].data.message.source = { kind: 'model', provider: 'fixture', model: 'fixture' }
+  const path = `/reasoning-zh?threadId=${f.thread.id}&sourceSeq=3&callId=budget`
+  assert.equal((await f.request(path)).body.result, null)
+  assert.equal(calls, 0)
+  const generated = await f.request('/reasoning-zh', 'POST', { threadId: f.thread.id, sourceSeq: 3, callId: 'budget' })
+  assert.equal(generated.status, 200)
+  const sent = JSON.parse(received.messages[0].content[0].text).text
+  assert.match(sent, /calculate/)
+  assert.match(sent, /总价 9800/)
+  assert.match(received.system, /工具调用记录/)
+  assert.equal((await f.request(path)).body.result.callId, 'budget')
+  assert.equal((await f.request(path)).body.result.summary, '调用 calculate 计算预算，返回总价 9800。')
+  assert.equal((await f.request('/reasoning-zh', 'POST', { threadId: f.thread.id, sourceSeq: 3, callId: 'budget' })).status, 200)
+  assert.equal(calls, 1)
+  // The reasoning explanation for the same message stays separate from the tool one.
+  assert.equal((await f.request(`/reasoning-zh?threadId=${f.thread.id}&sourceSeq=3`)).body.result, null)
+  assert.equal((await f.request('/reasoning-zh', 'POST', { threadId: f.thread.id, sourceSeq: 3, callId: 'missing' })).status, 400)
+})

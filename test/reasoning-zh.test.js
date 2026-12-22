@@ -89,3 +89,21 @@ test('missing route fails before inference instead of silently using another pro
   await assert.rejects(f.service.translate(source), /无法确定原会话模型/)
   assert.equal(f.calls.length, 0)
 })
+
+test('tool records get the tool-specific prompt, a separate cache key and a saved callId', async t => {
+  const f = await fixture(t)
+  const toolSource = { ...source, callId: 'call-1', text: 'bash\n{"cmd":"pnpm test"}\nALL TESTS PASSED' }
+  assert.equal((await f.service.lookup(toolSource)).result, null)
+  const result = await f.service.translate(toolSource)
+  assert.equal(result.callId, 'call-1')
+  assert.match(f.calls[0].system, /工具调用记录/)
+  assert.doesNotMatch(f.calls[0].system, /推理记录的中文翻译员/)
+  assert.equal(f.calls[0].tools, undefined)
+  assert.equal(JSON.parse(f.calls[0].messages[0].content[0].text).text, toolSource.text)
+  assert.equal((await f.service.lookup(toolSource)).result.summary, answer.summary)
+  // The same message without callId is a different cache key (reasoning, not the tool).
+  assert.equal((await f.service.lookup(source)).result, null)
+  const reasoning = await f.service.translate(source)
+  assert.equal(reasoning.callId, undefined)
+  assert.match(f.calls[1].system, /推理记录的中文翻译员/)
+})

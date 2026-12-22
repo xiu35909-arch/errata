@@ -13,6 +13,7 @@
 - 修复 `test/api-trust.test.js` 的清理竞态（后台首次保存可能晚于临时目录删除）。
 - 复测结果里又发现新错误时，可直接「接着标错」（用复测会话的回答开新记录，形成记录链）；质检面板支持 ↑/↓ 在错误集列表移动、⌘/Ctrl+Enter 保存。
 - 新增 `browser-tests.yml`：在 CI 里用 Playwright Chromium 跑 `test/review-browser.mjs` 浏览器验收并上传截图。
+- 工具记录支持「生成中文解读」：展开工具记录后用原会话模型概括这次调用并给出参数与结果的中文说明（与推理解读共用 `/reasoning-zh` 接口，带 `callId` 时切换工具专用提示词与缓存键）。
 - `docs/zh-CN/README.md` 与 `docs/en/README.md` 扩写为完整指南；新增 dependabot（GitHub Actions 每周检查）。
 - 测试 297 项。
 

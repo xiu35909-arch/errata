@@ -723,3 +723,7 @@ button.primary:hover { border-color: #000; background: #000; color: #fff; }
 .card-suspicion p{margin:2px 0 0;font-size:12px;line-height:1.5;opacity:.85}
 .card-suspicion button{flex:none;font:inherit;font-size:12px;padding:4px 10px;border:1px solid var(--select-border);border-radius:999px;background:var(--select-surface);color:var(--select-text);cursor:pointer}
 .card-suspicion button:hover{border-color:#c58a2a}
+
+.process-entry-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;margin-top:8px}
+.process-entry-actions .tool-chinese-actions,.process-entry-actions .tool-chinese{flex-basis:100%}
+.process-entry-actions .trace-note{margin:4px 0 0}
