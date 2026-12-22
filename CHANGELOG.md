@@ -8,6 +8,8 @@
 - `snapshotEvents()` 被移除时的回退：回放与正文读取改用磁盘日志（`collectLogEvents` / `SessionLogReader`）。
 - ReviewStore：按 mtime 缓存解析结果、修改时不再全量重读；中文解读缓存拆到 `<错误集文件>.reasoning.json`（旧字段自动迁移），缓存写入不再重写错误集文件。
 - 可访问性：质检面板小字对比度提升（opacity 0.65 → 0.8）。
+- 错误集新增「导出复盘 Markdown」；纠正结果返回后可一键「接着发起回归验证」；新建记录可套用规则模板（口径 / 单位、工具 / 事实、遗漏约束、格式）。
+- `docs/zh-CN/README.md` 与 `docs/en/README.md` 扩写为完整指南；新增 dependabot（GitHub Actions 每周检查）。
 - 测试 297 项。
 
 ## 0.6.0 — 2026-12-21

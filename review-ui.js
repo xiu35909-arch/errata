@@ -17,6 +17,13 @@
   }
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]))
   const reviewPassed = item => Array.isArray(item.checks) && item.checks.some(check => check.verdict === 'passed' && check.ruleRevision === item.revision)
+  // Optional starting points for a new record; every field stays editable.
+  const reviewTemplates = {
+    unit: { label: '口径 / 单位（如总额误作人均）', reason: '把口径或单位理解错了（写出依据；无法证明的推测请注明）', expected: '按原话口径给出正确结果与验收标准', prevention: '先明确口径、单位与数量再计算；输出前核对合计' },
+    tool: { label: '工具 / 事实（未核实却断言）', reason: '回答与工具结果或已核实的事实不一致', expected: '只根据实际读取到的结果作答；没有结果时说明未核实', prevention: '给出事实性结论前先调用对应工具并引用结果；工具失败时如实说明' },
+    missing: { label: '遗漏约束（没按要求做）', reason: '漏掉了任务里的明确约束或步骤', expected: '逐条覆盖原任务的全部约束', prevention: '回答前列出任务约束，并逐条核对是否满足' },
+    format: { label: '格式 / 结构', reason: '输出不符合要求的格式或结构', expected: '按要求的格式输出（写明示例）', prevention: '先确认格式要求，输出前对照检查' },
+  }
   let adapter, dialog, view, timer, busy = false
   const query = values => new URLSearchParams(Object.entries(values).filter(([, value]) => value !== null && value !== undefined)).toString()
   const request = (path, method, data) => adapter.api(`/errata/api/reviews${path}`, method ? { method, body: JSON.stringify(data) } : {})
@@ -101,6 +108,16 @@
     })
     dialog.addEventListener('change', event => {
       if (event.target.name === 'reviewStatus' && view?.mode === 'list') { view.filter.status = event.target.value; render(); return }
+      if (event.target.name === 'template' && view?.form) {
+        const template = reviewTemplates[event.target.value]
+        if (template !== undefined) {
+          view.form.reason = template.reason
+          view.form.expected = template.expected
+          view.form.prevention = template.prevention
+          render()
+        }
+        return
+      }
       if (event.target.name === 'applyRules') {
         const input = event.target
         if (busy) { input.checked = view.memory.enabled; return }
@@ -184,7 +201,7 @@
         <p class="review-muted">跨会话使用的规则请选择“当前工作区”；“仅来源会话”的规则仍限原会话。可随时停用，不代表模型已永久学会。</p>
         ${view.notice ? `<p class="review-notice" role="status">${escape(view.notice)}</p>` : ''}
         <div class="review-list">${shown.length ? shown.map(item => `<button type="button" class="review-row" data-review="edit" data-id="${escape(item.id)}"><div><span class="review-tag ${item.status}">${statuses[item.status]}</span><span class="review-muted">${labels[item.category]} · ${item.scope === 'workspace' ? '本工作区' : '来源会话'}${item.enabled ? ' · 规则已启用' : ''}${reviewPassed(item) ? ' · 复测通过' : ''}${item.imported ? ' · 导入' : ''}</span></div><strong>${escape(item.issue)}</strong><p>${escape(item.quote.slice(0, 160))}</p></button>`).join('') : `<div class="review-empty">${view.items.length ? '没有符合筛选条件的记录。' : '还没有质检记录。打开一张回答卡片，点击“标错”即可开始。'}</div>`}</div>
-        <footer>${button('export', '导出错误集 JSON')}${button('import', '导入错误集 JSON')}${button('close', '返回地图')}</footer>`
+        <footer>${button('export', '导出错误集 JSON')}${button('import', '导入错误集 JSON')}${button('report', '导出复盘 Markdown')}${button('close', '返回地图')}</footer>`
     } else if (view.mode === 'edit') {
       const item = view.item
       const source = view.source
@@ -193,6 +210,7 @@
         <details class="review-evidence"><summary>原始任务与记录${source.sourcePart === 'reasoning' ? ' · 模型返回的推理文本' : ''}</summary><strong>${escape(source.question)}</strong><pre>${escape(source.text)}</pre></details>
         <form data-review-form>
           ${!item && (source.tools?.length || source.hasReasoning) ? `<label class="review-field">标注对象<select name="target"><option value="">回答正文</option>${source.hasReasoning ? `<option value="reasoning" ${source.sourcePart === 'reasoning' ? 'selected' : ''}>推理过程（模型返回）</option>` : ''}${(source.tools ?? []).map(tool => `<option value="tool:${escape(tool.callId)}" ${tool.callId === source.callId ? 'selected' : ''}>${toolKind(tool.name).label}：${escape(tool.name)}</option>`).join('')}</select></label>` : ''}
+          ${!item ? `<label class="review-field">套用规则模板（可选，填入后仍可修改）<select name="template"><option value="">不套用</option>${Object.entries(reviewTemplates).map(([key, template]) => `<option value="${key}">${template.label}</option>`).join('')}</select></label>` : ''}
           ${field('quote', '错误片段（保留原文字样）', view.form.quote, true, 8000)}
           <div class="review-columns"><label class="review-field">错误类型<select name="category">${Object.entries(labels).map(([key, label]) => `<option value="${key}" ${view.form.category === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label><label class="review-field">规则适用范围<select name="scope"><option value="session" ${view.form.scope === 'session' ? 'selected' : ''}>仅来源会话</option><option value="workspace" ${view.form.scope === 'workspace' ? 'selected' : ''}>当前工作区</option></select></label></div>
           ${field('issue', '哪里错了', view.form.issue, true, 1000)}
@@ -217,6 +235,7 @@
         <p class="review-muted">${view.run.status === 'accepted' ? 'DSH 已接受请求。下方仅显示实际返回结果。' : '尚未确认发送成功，请在 DSH 核对会话；不会自动重复发送。'}</p>
         <div class="review-columns"><section><h3>原始问题 / 输出</h3><p>${escape(view.item.question)}</p><pre>${escape(view.item.original)}</pre></section><section><h3>${view.run.action === 'proposal' ? '模型建议（待审核）' : '新结果'}</h3><p>${escape(view.run.testQuestion)}</p><pre>${escape(output?.text ?? '等待返回；可以稍后从运行记录重新打开。')}</pre>${output?.partial ? '<p class="review-warning">结果已截断，请在 DSH 查看全文。</p>' : ''}</section></div>
         ${view.run.action === 'proposal' && output ? button('use-proposal', '将建议填入草稿（需重新确认）') : ''}
+        ${view.run.action === 'correction' && output ? button('retest-next', '接着发起回归验证') : ''}
         ${view.run.action === 'retest' && output ? `<label class="review-field">人工验证结论<select name="verdict">${Object.entries({ uncertain: '待核实', passed: '通过', failed: '未通过' }).map(([key, label]) => `<option value="${key}" ${view.form.verdict === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>${field('note', '验证依据', view.form.note, true)}${button('check', '保存验证结论', view.run.revision !== view.item.revision ? 'disabled title="规则已变化，请重新验证"' : '')}` : ''}
         <footer>${button('refresh-result', '刷新结果')}${button('open-session', '在 DSH 查看')}${button('back', '返回记录')}</footer>`
     }
@@ -324,6 +343,30 @@
     if (action === 'edit') return edit(view.items.find(item => item.id === id))
     if (action === 'back') return edit(await fresh())
     if (action === 'import') return importCollection()
+    if (action === 'report') {
+      const items = (await request(`?${query({ workspaceId: view.context.workspaceId })}`)).reviews
+      const verdictLabels = { passed: '通过', failed: '未通过', uncertain: '待核实' }
+      const oneLine = value => String(value ?? '').replace(/\s+/g, ' ').trim()
+      const lines = ['# 知错 · Errata 复盘报告', '', `- 工作区：${view.context.cwd ?? ''}`, `- 记录数：${items.length}`, `- 生成时间：${new Date().toISOString()}`, '']
+      for (const item of items) {
+        lines.push(`## ${item.issue}`, '')
+        lines.push(`- 状态：${statuses[item.status]}${item.enabled ? ' · 规则已启用' : ''} · 类型：${labels[item.category]} · 范围：${item.scope === 'workspace' ? '当前工作区' : '仅来源会话'}${item.imported ? ' · 导入' : ''}`)
+        lines.push(`- 原始问题：${oneLine(item.question)}`)
+        lines.push(`- 原文证据：「${item.quote}」`)
+        if (item.reason) lines.push(`- 原因与依据：${item.reason}`)
+        if (item.expected) lines.push(`- 正确行为：${item.expected}`)
+        if (item.prevention) lines.push(`- 防错规则：${item.prevention}`)
+        for (const check of item.checks ?? []) {
+          lines.push(`- 复测（v${check.ruleRevision}）${verdictLabels[check.verdict] ?? check.verdict}：${oneLine(check.note)}${check.testQuestion ? `（验证问题：${oneLine(check.testQuestion)}）` : ''}`)
+        }
+        lines.push('')
+      }
+      lines.push('---', '', '复测是单轮检查，一次通过不代表整体准确率提升；规则不训练模型参数。')
+      const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/markdown' }))
+      const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'errata-report.md'; anchor.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      return
+    }
     if (action === 'export') {
       const items = (await request(`?${query({ workspaceId: view.context.workspaceId })}`)).reviews
       const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), reviews: items }, null, 2)], { type: 'application/json' }))
@@ -369,6 +412,10 @@
       render(); return refreshResult()
     }
     if (action === 'refresh-result') return refreshResult()
+    if (action === 'retest-next') {
+      if (!view.output) throw new Error('请等待纠正结果返回后再发起验证')
+      return preview('retest')
+    }
     if (action === 'open-session') return adapter.openSession(view.run.sessionId)
     if (action === 'use-proposal') {
       let proposal
