@@ -1,0 +1,75 @@
+{
+  "name": "dsh-errata",
+  "version": "0.7.0",
+  "errataBuild": "errata-2026-12-22",
+  "description": "Errata: human review, reasoning translation and error memory for DeepSeek Harness.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xiu35909-arch/errata.git"
+  },
+  "homepage": "https://github.com/xiu35909-arch/errata#readme",
+  "bugs": {
+    "url": "https://github.com/xiu35909-arch/errata/issues"
+  },
+  "author": "小貅 (xiu35909-arch)",
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "agent",
+    "human-in-the-loop",
+    "review",
+    "reasoning"
+  ],
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "session-bodies.js",
+    "client.js",
+    "app.js",
+    "browser-cache.js",
+    "reviews.js",
+    "review-api.js",
+    "review-memory.js",
+    "reasoning-zh.js",
+    "review-ui.js",
+    "review.css",
+    "deepseek-mark.svg",
+    "styles.css",
+    "docs",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node --check index.js && node --check session-bodies.js && node --check client.js && node --check browser-cache.js && node --check app.js && node --check reviews.js && node --check review-api.js && node --check review-ui.js && node --check review-memory.js && node --check reasoning-zh.js",
+    "prepare": "npm run build",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ],
+      "immediately": false
+    }
+  }
+}
